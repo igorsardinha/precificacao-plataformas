@@ -5,6 +5,7 @@ import { requireApiPermission } from "@/lib/auth";
 import { syncProductPlatformPricesBatch } from "@/lib/db-batch";
 import { hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { loadSerializedProductsMap } from "@/lib/product-queries";
 import { serializePricingTable } from "@/lib/serializers";
 import { pricingTableSaveSchema } from "@/lib/validators";
 
@@ -191,6 +192,11 @@ export async function PUT(request: Request, context: RouteContext) {
       );
     }
 
+    const productsCostMap =
+      allItems.length > 0
+        ? await loadSerializedProductsMap(allItems.map((i) => i.productId))
+        : new Map();
+
     const updated = await prisma.$transaction(
       async (tx) => {
         await tx.pricingTable.update({
@@ -226,6 +232,8 @@ export async function PUT(request: Request, context: RouteContext) {
               pricingTableId: tableId,
               productId: item.productId,
               salePrice: item.salePrice,
+              snapshotCostPrice:
+                productsCostMap.get(item.productId)?.effectiveCostPrice ?? null,
               customFreight: item.customFreight ?? null,
               offerOptionalFreeShipping: item.offerOptionalFreeShipping,
               otherAdditions: item.otherAdditions ?? null,

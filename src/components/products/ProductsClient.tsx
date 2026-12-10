@@ -3,6 +3,8 @@
 import {
   BadgePercent,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileSpreadsheet,
   Layers,
@@ -35,7 +37,12 @@ interface ProductFormValues {
   sku: string;
   ean: string;
   name: string;
+  brand: string;
+  category: string;
+  supplier: string;
   costPrice: string;
+  competitorPrice: string;
+  minMarginPercent: string;
   weight: string;
   width: string;
   length: string;
@@ -96,7 +103,12 @@ const EMPTY_FORM: ProductFormValues = {
   sku: "",
   ean: "",
   name: "",
+  brand: "",
+  category: "",
+  supplier: "",
   costPrice: "0",
+  competitorPrice: "",
+  minMarginPercent: "",
   weight: "",
   width: "",
   length: "",
@@ -130,10 +142,32 @@ function validateField(
     if (trimmed.length > 160) return "Máximo de 160 caracteres.";
     return undefined;
   }
+  if (field === "brand" || field === "category") {
+    if (trimmed.length > 80) return "Máximo de 80 caracteres.";
+    return undefined;
+  }
+  if (field === "supplier") {
+    if (trimmed.length > 120) return "Máximo de 120 caracteres.";
+    return undefined;
+  }
   const num = parseDecimalInput(trimmed);
   if (field === "costPrice") {
     if (!trimmed || !Number.isFinite(num) || num < 0) {
       return "Informe um valor maior ou igual a zero.";
+    }
+    return undefined;
+  }
+  if (field === "competitorPrice") {
+    if (!trimmed) return undefined;
+    if (!Number.isFinite(num) || num <= 0) {
+      return "Quando informado, deve ser maior que zero.";
+    }
+    return undefined;
+  }
+  if (field === "minMarginPercent") {
+    if (!trimmed) return undefined;
+    if (!Number.isFinite(num) || num < -100 || num > 100) {
+      return "Informe um percentual entre -100 e 100.";
     }
     return undefined;
   }
@@ -161,6 +195,11 @@ export function ProductsClient({
   const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "simple" | "kit">("all");
+  const [brandFilter, setBrandFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [supplierFilter, setSupplierFilter] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductDTO | null>(null);
@@ -211,16 +250,43 @@ export function ProductsClient({
     [kitDraftItems]
   );
 
+  const facetOptions = useMemo(() => {
+    const brands = new Set<string>();
+    const categories = new Set<string>();
+    const suppliers = new Set<string>();
+    for (const p of products) {
+      if (p.brand) brands.add(p.brand);
+      if (p.category) categories.add(p.category);
+      if (p.supplier) suppliers.add(p.supplier);
+    }
+    const sortPt = (a: string, b: string) => a.localeCompare(b, "pt-BR");
+    return {
+      brands: Array.from(brands).sort(sortPt),
+      categories: Array.from(categories).sort(sortPt),
+      suppliers: Array.from(suppliers).sort(sortPt),
+    };
+  }, [products]);
+
   const normalizedQuery = searchTerm.trim().toLowerCase();
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
       if (typeFilter === "simple" && p.isKit) return false;
       if (typeFilter === "kit" && !p.isKit) return false;
+      if (brandFilter !== "all" && (p.brand ?? "") !== brandFilter) return false;
+      if (categoryFilter !== "all" && (p.category ?? "") !== categoryFilter) {
+        return false;
+      }
+      if (supplierFilter !== "all" && (p.supplier ?? "") !== supplierFilter) {
+        return false;
+      }
       if (!normalizedQuery) return true;
       return (
         p.sku.toLowerCase().includes(normalizedQuery) ||
         (p.ean ?? "").toLowerCase().includes(normalizedQuery) ||
         p.name.toLowerCase().includes(normalizedQuery) ||
+        (p.brand ?? "").toLowerCase().includes(normalizedQuery) ||
+        (p.category ?? "").toLowerCase().includes(normalizedQuery) ||
+        (p.supplier ?? "").toLowerCase().includes(normalizedQuery) ||
         String(p.id) === normalizedQuery ||
         p.kitItems.some(
           (item) =>
@@ -229,7 +295,25 @@ export function ProductsClient({
         )
       );
     });
-  }, [products, typeFilter, normalizedQuery]);
+  }, [
+    products,
+    typeFilter,
+    brandFilter,
+    categoryFilter,
+    supplierFilter,
+    normalizedQuery,
+  ]);
+
+  const totalPages = Math.max(
+    1,
+    pageSize <= 0 ? 1 : Math.ceil(filteredProducts.length / pageSize)
+  );
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedProducts = useMemo(() => {
+    if (pageSize <= 0) return filteredProducts;
+    const start = (safeCurrentPage - 1) * pageSize;
+    return filteredProducts.slice(start, start + pageSize);
+  }, [filteredProducts, safeCurrentPage, pageSize]);
 
   async function reloadProducts() {
     const response = await fetch("/api/products");
@@ -258,7 +342,16 @@ export function ProductsClient({
       sku: product.sku,
       ean: product.ean ?? "",
       name: product.name,
+      brand: product.brand ?? "",
+      category: product.category ?? "",
+      supplier: product.supplier ?? "",
       costPrice: String(product.costPrice),
+      competitorPrice:
+        product.competitorPrice !== null ? String(product.competitorPrice) : "",
+      minMarginPercent:
+        product.minMarginPercent !== null
+          ? String(product.minMarginPercent)
+          : "",
       weight: String(product.weight),
       width: product.width !== null ? String(product.width) : "",
       length: product.length !== null ? String(product.length) : "",
@@ -469,7 +562,16 @@ export function ProductsClient({
       sku: form.sku.trim(),
       ean: form.ean.trim() || null,
       name: form.name.trim(),
+      brand: form.brand.trim() || null,
+      category: form.category.trim() || null,
+      supplier: form.supplier.trim() || null,
       costPrice: parseDecimalInput(form.costPrice),
+      competitorPrice: form.competitorPrice.trim()
+        ? parseDecimalInput(form.competitorPrice)
+        : null,
+      minMarginPercent: form.minMarginPercent.trim()
+        ? parseDecimalInput(form.minMarginPercent)
+        : null,
       weight: parseDecimalInput(form.weight),
       width: form.width.trim() ? parseDecimalInput(form.width) : null,
       length: form.length.trim() ? parseDecimalInput(form.length) : null,
@@ -601,58 +703,117 @@ export function ProductsClient({
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
-            <search className="w-full sm:max-w-sm">
-              <label htmlFor={searchInputId} className="sr-only">
-                Buscar por ID, SKU, EAN ou nome do produto
-              </label>
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
-                  aria-hidden="true"
-                />
-                <input
-                  id={searchInputId}
-                  type="search"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  placeholder="Buscar por ID, SKU, EAN ou nome..."
-                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400"
-                />
+        <div className="flex flex-col gap-3 border-b border-slate-200 p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-1 flex-wrap items-center gap-2.5">
+              <search className="w-full sm:max-w-xs">
+                <label htmlFor={searchInputId} className="sr-only">
+                  Buscar por ID, SKU, EAN, nome, marca ou categoria
+                </label>
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id={searchInputId}
+                    type="search"
+                    value={searchTerm}
+                    onChange={(e) => {
+                      setSearchTerm(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    placeholder="Buscar por ID, SKU, EAN, nome ou marca..."
+                    className="min-h-10 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400"
+                  />
+                </div>
+              </search>
+
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
+                {(
+                  [
+                    { id: "all", label: "Todos" },
+                    { id: "simple", label: "Simples" },
+                    { id: "kit", label: "Kits" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setTypeFilter(tab.id);
+                      setCurrentPage(1);
+                    }}
+                    className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                      typeFilter === tab.id
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
-            </search>
 
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
-              {(
-                [
-                  { id: "all", label: "Todos" },
-                  { id: "simple", label: "Simples" },
-                  { id: "kit", label: "Kits" },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setTypeFilter(tab.id)}
-                  className={`rounded-lg px-3 py-1.5 font-medium transition ${
-                    typeFilter === tab.id
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+              <select
+                aria-label="Filtrar por marca"
+                value={brandFilter}
+                onChange={(e) => {
+                  setBrandFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+              >
+                <option value="all">Todas as marcas</option>
+                {facetOptions.brands.map((b) => (
+                  <option key={b} value={b}>
+                    Marca: {b}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrar por categoria"
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+              >
+                <option value="all">Todas as categorias</option>
+                {facetOptions.categories.map((c) => (
+                  <option key={c} value={c}>
+                    Categoria: {c}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrar por fornecedor"
+                value={supplierFilter}
+                onChange={(e) => {
+                  setSupplierFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+              >
+                <option value="all">Todos os fornecedores</option>
+                {facetOptions.suppliers.map((s) => (
+                  <option key={s} value={s}>
+                    Fornecedor: {s}
+                  </option>
+                ))}
+              </select>
             </div>
-          </div>
 
-          <p className="text-xs font-medium text-slate-500">
-            Exibindo {filteredProducts.length} de {products.length} item(ns)
-          </p>
+            <p className="shrink-0 text-xs font-medium text-slate-500">
+              {filteredProducts.length} filtrado(s) de {products.length} item(ns)
+            </p>
+          </div>
         </div>
 
         {filteredProducts.length === 0 ? (
@@ -691,7 +852,7 @@ export function ProductsClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {filteredProducts.map((product) => {
+                {paginatedProducts.map((product) => {
                   const volumetric = calculateVolumetricWeight(
                     product.width,
                     product.length,
@@ -728,6 +889,32 @@ export function ProductsClient({
                             </span>
                           ) : null}
                         </div>
+                        {product.brand || product.category || product.supplier ? (
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {[
+                              product.brand ? `Marca: ${product.brand}` : null,
+                              product.category ? `Cat.: ${product.category}` : null,
+                              product.supplier ? `Forn.: ${product.supplier}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" • ")}
+                          </p>
+                        ) : null}
+                        {product.competitorPrice !== null ||
+                        product.minMarginPercent !== null ? (
+                          <div className="mt-1 flex flex-wrap gap-1.5">
+                            {product.competitorPrice !== null ? (
+                              <span className="inline-flex rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
+                                Concorrente: R$ {product.competitorPrice.toFixed(2)}
+                              </span>
+                            ) : null}
+                            {product.minMarginPercent !== null ? (
+                              <span className="inline-flex rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                Margem mín.: {product.minMarginPercent.toFixed(1)}%
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
                         {product.isKit && product.kitItems.length > 0 ? (
                           <p className="mt-1 text-xs text-slate-500">
                             Composição:{" "}
@@ -837,6 +1024,56 @@ export function ProductsClient({
             </table>
           </div>
         )}
+
+        {filteredProducts.length > 0 ? (
+          <div className="flex flex-col gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <span>Itens por página:</span>
+              <select
+                aria-label="Itens por página"
+                value={String(pageSize)}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800"
+              >
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+                <option value="0">Todos ({filteredProducts.length})</option>
+              </select>
+            </div>
+
+            {pageSize > 0 ? (
+              <div className="flex items-center gap-2">
+                <span>
+                  Página {safeCurrentPage} de {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeCurrentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={safeCurrentPage >= totalPages}
+                  onClick={() =>
+                    setCurrentPage((p) => Math.min(totalPages, p + 1))
+                  }
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Próxima
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Modal Criar/Editar Produto ou Kit */}
@@ -1204,6 +1441,138 @@ export function ProductsClient({
               </p>
             )}
           </div>
+
+          <fieldset className="rounded-xl border border-slate-200 p-4">
+            <legend className="px-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Classificação &amp; Referência de Mercado (Opcional)
+            </legend>
+
+            <div className="mt-2 grid gap-4 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="prod-brand"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Marca
+                </label>
+                <input
+                  id="prod-brand"
+                  type="text"
+                  maxLength={80}
+                  value={form.brand}
+                  onChange={(e) => handleFieldChange("brand", e.target.value)}
+                  onBlur={() => handleFieldBlur("brand")}
+                  placeholder="Ex: Logitech"
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+                />
+                {fieldErrors.brand ? (
+                  <p className="mt-1 text-xs text-red-600">{fieldErrors.brand}</p>
+                ) : null}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="prod-category"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Categoria
+                </label>
+                <input
+                  id="prod-category"
+                  type="text"
+                  maxLength={80}
+                  value={form.category}
+                  onChange={(e) => handleFieldChange("category", e.target.value)}
+                  onBlur={() => handleFieldBlur("category")}
+                  placeholder="Ex: Periféricos"
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+                />
+                {fieldErrors.category ? (
+                  <p className="mt-1 text-xs text-red-600">
+                    {fieldErrors.category}
+                  </p>
+                ) : null}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="prod-supplier"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Fornecedor
+                </label>
+                <input
+                  id="prod-supplier"
+                  type="text"
+                  maxLength={120}
+                  value={form.supplier}
+                  onChange={(e) => handleFieldChange("supplier", e.target.value)}
+                  onBlur={() => handleFieldBlur("supplier")}
+                  placeholder="Ex: Distribuidora Sul"
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+                />
+                {fieldErrors.supplier ? (
+                  <p className="mt-1 text-xs text-red-600">
+                    {fieldErrors.supplier}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="prod-competitor"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Preço do Concorrente (R$)
+                </label>
+                <input
+                  id="prod-competitor"
+                  type="text"
+                  inputMode="decimal"
+                  value={form.competitorPrice}
+                  onChange={(e) =>
+                    handleFieldChange("competitorPrice", e.target.value)
+                  }
+                  onBlur={() => handleFieldBlur("competitorPrice")}
+                  placeholder="Ex: 149.90"
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+                />
+                {fieldErrors.competitorPrice ? (
+                  <p className="mt-1 text-xs text-red-600">
+                    {fieldErrors.competitorPrice}
+                  </p>
+                ) : null}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="prod-min-margin"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Margem Líquida Mínima (%)
+                </label>
+                <input
+                  id="prod-min-margin"
+                  type="text"
+                  inputMode="decimal"
+                  value={form.minMarginPercent}
+                  onChange={(e) =>
+                    handleFieldChange("minMarginPercent", e.target.value)
+                  }
+                  onBlur={() => handleFieldBlur("minMarginPercent")}
+                  placeholder="Ex: 12.5"
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+                />
+                {fieldErrors.minMarginPercent ? (
+                  <p className="mt-1 text-xs text-red-600">
+                    {fieldErrors.minMarginPercent}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </fieldset>
 
           <fieldset className="rounded-xl border border-slate-200 p-4">
             <legend className="px-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">

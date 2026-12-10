@@ -1,7 +1,10 @@
 import type { AuthUser } from "./auth";
 import { hasPermission } from "./permissions";
 import { calculatePricingRow } from "./pricing";
+import { evaluatePricingTableStaleness } from "./pricing-table-health";
 import { prisma } from "./prisma";
+import { loadSerializedProductsMap } from "./product-queries";
+import { serializePricingTable } from "./serializers";
 
 export type NotificationSeverity = "critical" | "warning" | "info";
 
@@ -20,6 +23,7 @@ export interface HeaderNotificationsInput {
   expiringSoonNegotiationsCount: number;
   productsWithoutCostCount: number;
   lossPricesCount: number;
+  stalePricingTablesCount?: number;
 }
 
 export function buildHeaderNotifications(
@@ -47,6 +51,18 @@ export function buildHeaderNotifications(
         "Há preços salvos com lucro líquido negativo. Revise nos Relatórios do Gestor.",
       href: "/relatorios?tab=produtos&status=negative",
       count: input.lossPricesCount,
+    });
+  }
+
+  if ((input.stalePricingTablesCount ?? 0) > 0) {
+    items.push({
+      id: "stale-pricing-tables",
+      severity: "warning",
+      title: `${input.stalePricingTablesCount} tabela(s) desatualizada(s)`,
+      description:
+        "Custos de produtos mudaram após salvar a tabela. Recalcule em 1 clique.",
+      href: "/precificacao/tabelas?status=stale",
+      count: input.stalePricingTablesCount,
     });
   }
 
@@ -105,10 +121,15 @@ export async function getHeaderNotificationsForUser(
       "negotiations:view"
     );
     const canViewProducts = hasPermission(user.permissions, "products:view");
+    const canViewPlatforms = hasPermission(user.permissions, "platforms:view");
     const canViewReports =
       hasPermission(user.permissions, "reports:view") &&
       canViewProducts &&
-      hasPermission(user.permissions, "platforms:view");
+      canViewPlatforms;
+    const canViewTables =
+      hasPermission(user.permissions, "pricing_tables:view") &&
+      canViewProducts &&
+      canViewPlatforms;
 
     const todayStr = now.toISOString().slice(0, 10);
     const todayStart = new Date(`${todayStr}T00:00:00.000Z`);
@@ -121,6 +142,8 @@ export async function getHeaderNotificationsForUser(
       expiringSoonNegotiationsCount,
       productsWithoutCostCount,
       savedPricesForLossCheck,
+      pricingTablesRaw,
+      productsMap,
     ] = await Promise.all([
       canViewNegotiations
         ? prisma.specialNegotiation.count({
@@ -157,6 +180,22 @@ export async function getHeaderNotificationsForUser(
             },
           })
         : Promise.resolve([]),
+      canViewTables
+        ? prisma.pricingTable.findMany({
+            include: {
+              platform: {
+                select: { id: true, name: true, slug: true, color: true },
+              },
+              items: {
+                orderBy: { productId: "asc" },
+              },
+              _count: {
+                select: { items: true },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      canViewTables ? loadSerializedProductsMap() : Promise.resolve(new Map()),
     ]);
 
     let lossPricesCount = 0;
@@ -174,12 +213,24 @@ export async function getHeaderNotificationsForUser(
       }
     }
 
+    let stalePricingTablesCount = 0;
+    if (canViewTables && pricingTablesRaw.length > 0) {
+      for (const rawTable of pricingTablesRaw) {
+        const dto = serializePricingTable(rawTable);
+        const staleness = evaluatePricingTableStaleness(dto, productsMap);
+        if (staleness.isStale) {
+          stalePricingTablesCount += 1;
+        }
+      }
+    }
+
     return buildHeaderNotifications({
       usesDefaultPassword: user.usesDefaultPassword,
       expiredNegotiationsCount,
       expiringSoonNegotiationsCount,
       productsWithoutCostCount,
       lossPricesCount,
+      stalePricingTablesCount,
     });
   } catch (error) {
     console.error("Notifications lookup fallback:", error);
@@ -189,6 +240,7 @@ export async function getHeaderNotificationsForUser(
       expiringSoonNegotiationsCount: 0,
       productsWithoutCostCount: 0,
       lossPricesCount: 0,
+      stalePricingTablesCount: 0,
     });
   }
 }

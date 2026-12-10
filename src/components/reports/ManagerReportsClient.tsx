@@ -204,6 +204,9 @@ export function ManagerReportsClient({
   const [platformFilter, setPlatformFilter] = useState<string>("all");
   const [productTypeFilter, setProductTypeFilter] =
     useState<ProductTypeFilter>("all");
+  const [brandFilter, setBrandFilter] = useState<string>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [supplierFilter, setSupplierFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] =
     useState<MarginStatusFilter>(initialStatusFilter);
   const [negotiationStatusFilter, setNegotiationStatusFilter] =
@@ -268,6 +271,23 @@ export function ManagerReportsClient({
     [selectedTableMetric, report.productRows]
   );
 
+  const facetOptions = useMemo(() => {
+    const brands = new Set<string>();
+    const categories = new Set<string>();
+    const suppliers = new Set<string>();
+    for (const p of products) {
+      if (p.brand) brands.add(p.brand);
+      if (p.category) categories.add(p.category);
+      if (p.supplier) suppliers.add(p.supplier);
+    }
+    const sortPt = (a: string, b: string) => a.localeCompare(b, "pt-BR");
+    return {
+      brands: Array.from(brands).sort(sortPt),
+      categories: Array.from(categories).sort(sortPt),
+      suppliers: Array.from(suppliers).sort(sortPt),
+    };
+  }, [products]);
+
   const searchLower = search.trim().toLowerCase();
 
   const scopeFilteredRows = useMemo(() => {
@@ -281,11 +301,22 @@ export function ManagerReportsClient({
       }
       if (productTypeFilter === "simple" && row.isKit) return false;
       if (productTypeFilter === "kit" && !row.isKit) return false;
+      if (brandFilter !== "all" && (row.brand ?? "") !== brandFilter) {
+        return false;
+      }
+      if (categoryFilter !== "all" && (row.category ?? "") !== categoryFilter) {
+        return false;
+      }
+      if (supplierFilter !== "all" && (row.supplier ?? "") !== supplierFilter) {
+        return false;
+      }
       if (searchLower) {
         const match =
           row.sku.toLowerCase().includes(searchLower) ||
           (row.ean?.toLowerCase().includes(searchLower) ?? false) ||
           row.productName.toLowerCase().includes(searchLower) ||
+          (row.brand?.toLowerCase().includes(searchLower) ?? false) ||
+          (row.category?.toLowerCase().includes(searchLower) ?? false) ||
           row.sourceLabel.toLowerCase().includes(searchLower);
         if (!match) return false;
       }
@@ -296,6 +327,9 @@ export function ManagerReportsClient({
     selectedTableMetric,
     platformFilter,
     productTypeFilter,
+    brandFilter,
+    categoryFilter,
+    supplierFilter,
     searchLower,
   ]);
 
@@ -1087,7 +1121,55 @@ export function ManagerReportsClient({
               ))}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {facetOptions.brands.length > 0 ? (
+                <select
+                  aria-label="Filtrar por marca"
+                  value={brandFilter}
+                  onChange={(e) => setBrandFilter(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800"
+                >
+                  <option value="all">Todas marcas</option>
+                  {facetOptions.brands.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+
+              {facetOptions.categories.length > 0 ? (
+                <select
+                  aria-label="Filtrar por categoria"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800"
+                >
+                  <option value="all">Todas categorias</option>
+                  {facetOptions.categories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+
+              {facetOptions.suppliers.length > 0 ? (
+                <select
+                  aria-label="Filtrar por fornecedor"
+                  value={supplierFilter}
+                  onChange={(e) => setSupplierFilter(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800"
+                >
+                  <option value="all">Todos fornecedores</option>
+                  {facetOptions.suppliers.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+
               <label
                 htmlFor="product-sort"
                 className="text-xs font-medium text-slate-500"
@@ -1148,6 +1230,26 @@ export function ManagerReportsClient({
                         <p className="truncate font-medium text-slate-900">
                           {row.productName}
                         </p>
+                        {row.brand || row.category ? (
+                          <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                            {[row.brand, row.category].filter(Boolean).join(" • ")}
+                          </p>
+                        ) : null}
+                        {row.aboveCompetitor || row.belowMinMargin ? (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {row.aboveCompetitor && row.competitorPrice ? (
+                              <span className="inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                Acima conc. ({formatBrl(row.competitorPrice)})
+                              </span>
+                            ) : null}
+                            {row.belowMinMargin &&
+                            row.minMarginPercent !== null ? (
+                              <span className="inline-flex rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">
+                                Abaixo mín. ({row.minMarginPercent.toFixed(1)}%)
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
                         <div className="mt-0.5 flex flex-wrap gap-1">
                           {row.isKit ? (
                             <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">

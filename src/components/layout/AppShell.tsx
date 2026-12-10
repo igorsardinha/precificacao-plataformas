@@ -9,6 +9,7 @@ import {
   Calculator,
   CheckCircle2,
   ChevronDown,
+  Columns3,
   Info,
   KeyRound,
   LayoutDashboard,
@@ -41,6 +42,7 @@ interface NavItem {
     | "dashboard"
     | "reports"
     | "calculator"
+    | "comparison-matrix"
     | "pricing-tables"
     | "pricing-options"
     | "products"
@@ -86,6 +88,12 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Calculadora",
         permissions: ["calculator:view"],
         icon: "calculator",
+      },
+      {
+        href: "/precificacao/matriz",
+        label: "Matriz Comparativa",
+        permissions: ["calculator:view", "products:view", "platforms:view"],
+        icon: "comparison-matrix",
       },
       {
         href: "/precificacao/tabelas",
@@ -165,6 +173,8 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
       return <BarChart3 className="h-4 w-4" aria-hidden="true" />;
     case "calculator":
       return <Calculator className="h-4 w-4" aria-hidden="true" />;
+    case "comparison-matrix":
+      return <Columns3 className="h-4 w-4" aria-hidden="true" />;
     case "pricing-tables":
       return <Table2 className="h-4 w-4" aria-hidden="true" />;
     case "pricing-options":

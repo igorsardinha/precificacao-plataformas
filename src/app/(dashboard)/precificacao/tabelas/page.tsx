@@ -1,15 +1,26 @@
 import { PricingTablesListClient } from "@/components/pricing/PricingTablesListClient";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { getCurrentUser } from "@/lib/auth";
-import { hasAnyPermission, hasPermission } from "@/lib/permissions";
+import type { PlatformWithShippingDTO } from "@/lib/manager-reports";
+import { hasPermission } from "@/lib/permissions";
+import {
+  evaluatePricingTableStaleness,
+  type PricingTableStalenessDTO,
+} from "@/lib/pricing-table-health";
 import { prisma } from "@/lib/prisma";
+import { loadSerializedProductsMap } from "@/lib/product-queries";
 import {
   serializePlatform,
   serializePricingOption,
   serializePricingTable,
+  serializeShippingTable,
 } from "@/lib/serializers";
 
-export default async function PricingTablesListPage() {
+export default async function PricingTablesListPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) return null;
 
@@ -27,7 +38,11 @@ export default async function PricingTablesListPage() {
     );
   }
 
-  const [pricingTables, platforms, tableTypes, pricingTypes] =
+  const { status } = await searchParams;
+  const initialStalenessFilter =
+    status === "stale" || status === "fresh" ? status : "all";
+
+  const [pricingTablesRaw, platformsRaw, tableTypes, pricingTypes, productsMap] =
     await Promise.all([
       prisma.pricingTable.findMany({
         orderBy: { updatedAt: "desc" },
@@ -47,6 +62,9 @@ export default async function PricingTablesListPage() {
           createdBy: {
             select: { id: true, name: true },
           },
+          items: {
+            orderBy: { productId: "asc" },
+          },
           _count: {
             select: { items: true },
           },
@@ -54,6 +72,17 @@ export default async function PricingTablesListPage() {
       }),
       prisma.platform.findMany({
         orderBy: [{ active: "desc" }, { name: "asc" }],
+        include: {
+          shippingTables: {
+            where: { active: true },
+            orderBy: { id: "asc" },
+            include: {
+              rules: {
+                orderBy: [{ weightMinKg: "asc" }, { priceMin: "asc" }],
+              },
+            },
+          },
+        },
       }),
       prisma.pricingTableType.findMany({
         orderBy: [{ active: "desc" }, { name: "asc" }],
@@ -63,18 +92,37 @@ export default async function PricingTablesListPage() {
         orderBy: [{ active: "desc" }, { name: "asc" }],
         include: { _count: { select: { pricingTables: true } } },
       }),
+      loadSerializedProductsMap(),
     ]);
+
+  const platformsWithShippingMap = new Map<number, PlatformWithShippingDTO>();
+  for (const p of platformsRaw) {
+    platformsWithShippingMap.set(p.id, {
+      ...serializePlatform(p),
+      shippingTables: p.shippingTables.map(serializeShippingTable),
+    });
+  }
+
+  const serializedTables = pricingTablesRaw.map(serializePricingTable);
+  const stalenessByTableId: Record<number, PricingTableStalenessDTO> = {};
+  for (const table of serializedTables) {
+    stalenessByTableId[table.id] = evaluatePricingTableStaleness(
+      table,
+      productsMap,
+      platformsWithShippingMap
+    );
+  }
 
   return (
     <PricingTablesListClient
-      initialTables={pricingTables.map(serializePricingTable)}
-      platforms={platforms.map(serializePlatform)}
+      initialTables={serializedTables}
+      initialStalenessByTableId={stalenessByTableId}
+      initialStalenessFilter={initialStalenessFilter}
+      platforms={platformsRaw.map(serializePlatform)}
       tableTypes={tableTypes.map(serializePricingOption)}
       pricingTypes={pricingTypes.map(serializePricingOption)}
-      canManage={hasAnyPermission(user.permissions, [
-        "pricing_tables:edit",
-        "pricing_tables:delete",
-      ])}
+      canEdit={hasPermission(user.permissions, "pricing_tables:edit")}
+      canDelete={hasPermission(user.permissions, "pricing_tables:delete")}
     />
   );
 }

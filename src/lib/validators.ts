@@ -93,6 +93,28 @@ const eanOptionalField = z.preprocess(
     .nullable()
 );
 
+const optionalShortText = (label: string, max = 80) =>
+  z.preprocess(
+    (val) => (val === null || val === undefined ? null : val),
+    z
+      .string({ error: `${label} inválido.` })
+      .trim()
+      .max(max, `${label} deve ter no máximo ${max} caracteres.`)
+      .transform((v) => (v.length > 0 ? v : null))
+      .nullable()
+  );
+
+const nullableMarginPercent = (label: string) =>
+  z.preprocess(
+    (val) => (val === "" || val === undefined || val === null ? null : val),
+    z.coerce
+      .number({ error: `${label} deve ser um número válido.` })
+      .finite(`${label} deve ser um número válido.`)
+      .min(-100, `${label} não pode ser menor que -100%.`)
+      .max(100, `${label} não pode ser maior que 100%.`)
+      .nullable()
+  );
+
 const productBaseShape = {
   sku: z
     .string({ error: "SKU é obrigatório." })
@@ -105,11 +127,16 @@ const productBaseShape = {
     .trim()
     .min(2, "Nome do produto deve ter pelo menos 2 caracteres.")
     .max(160, "Nome do produto deve ter no máximo 160 caracteres."),
+  brand: optionalShortText("Marca", 80).optional(),
+  category: optionalShortText("Categoria", 80).optional(),
+  supplier: optionalShortText("Fornecedor", 120).optional(),
   weight: positiveNumber("Peso (kg)"),
   width: nullablePositiveNumber("Largura (cm)").optional(),
   length: nullablePositiveNumber("Comprimento (cm)").optional(),
   height: nullablePositiveNumber("Altura (cm)").optional(),
   costPrice: nonNegativeNumber("Preço de custo (R$)").default(0),
+  competitorPrice: nullablePositiveNumber("Preço do concorrente (R$)").optional(),
+  minMarginPercent: nullableMarginPercent("Margem mínima (%)").optional(),
   isKit: z.boolean().default(false),
   kitItems: z.array(kitItemInputSchema).default([]),
 };
@@ -146,11 +173,16 @@ export const productUpdateSchema = z
     sku: productBaseShape.sku.optional(),
     ean: productBaseShape.ean,
     name: productBaseShape.name.optional(),
+    brand: productBaseShape.brand,
+    category: productBaseShape.category,
+    supplier: productBaseShape.supplier,
     weight: productBaseShape.weight.optional(),
     width: productBaseShape.width.optional(),
     length: productBaseShape.length.optional(),
     height: productBaseShape.height.optional(),
     costPrice: productBaseShape.costPrice.optional(),
+    competitorPrice: productBaseShape.competitorPrice,
+    minMarginPercent: productBaseShape.minMarginPercent,
     isKit: z.boolean().optional(),
     kitItems: z.array(kitItemInputSchema).optional(),
   })

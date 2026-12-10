@@ -4,43 +4,9 @@ import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { PRODUCT_FULL_INCLUDE } from "@/lib/product-queries";
 import { serializeProduct } from "@/lib/serializers";
 import { productSchema } from "@/lib/validators";
-
-const PRODUCT_INCLUDE = {
-  specialNegotiations: {
-    where: { active: true },
-    orderBy: { updatedAt: "desc" as const },
-    select: {
-      purchasePrice: true,
-      active: true,
-      validFrom: true,
-      validUntil: true,
-    },
-  },
-  kitItems: {
-    orderBy: { id: "asc" as const },
-    include: {
-      componentProduct: {
-        include: {
-          specialNegotiations: {
-            where: { active: true },
-            orderBy: { updatedAt: "desc" as const },
-            select: {
-              purchasePrice: true,
-              active: true,
-              validFrom: true,
-              validUntil: true,
-            },
-          },
-        },
-      },
-    },
-  },
-  _count: {
-    select: { includedInKits: true },
-  },
-};
 
 export async function GET(request: Request) {
   try {
@@ -50,6 +16,11 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const query = searchParams.get("q")?.trim() ?? "";
     const typeParam = searchParams.get("type");
+    const brandParam = searchParams.get("brand")?.trim() ?? "";
+    const categoryParam = searchParams.get("category")?.trim() ?? "";
+    const supplierParam = searchParams.get("supplier")?.trim() ?? "";
+    const rawPage = searchParams.get("page");
+    const rawPageSize = searchParams.get("pageSize");
 
     const where: Prisma.ProductWhereInput = {};
     if (query) {
@@ -58,6 +29,9 @@ export async function GET(request: Request) {
         { sku: { contains: query, mode: "insensitive" } },
         { ean: { contains: query, mode: "insensitive" } },
         { name: { contains: query, mode: "insensitive" } },
+        { brand: { contains: query, mode: "insensitive" } },
+        { category: { contains: query, mode: "insensitive" } },
+        { supplier: { contains: query, mode: "insensitive" } },
       ];
       if (Number.isInteger(numericId) && numericId > 0) {
         orConditions.push({ id: numericId });
@@ -71,14 +45,73 @@ export async function GET(request: Request) {
       where.isKit = false;
     }
 
-    const products = await prisma.product.findMany({
-      where,
-      orderBy: { id: "desc" },
-      include: PRODUCT_INCLUDE,
-    });
+    if (brandParam && brandParam !== "all") {
+      where.brand = brandParam;
+    }
+    if (categoryParam && categoryParam !== "all") {
+      where.category = categoryParam;
+    }
+    if (supplierParam && supplierParam !== "all") {
+      where.supplier = supplierParam;
+    }
+
+    const usePagination = rawPage !== null || rawPageSize !== null;
+    const pageNum = Math.max(1, Number.parseInt(rawPage ?? "1", 10) || 1);
+    const pageSizeNum = Math.min(
+      200,
+      Math.max(1, Number.parseInt(rawPageSize ?? "50", 10) || 50)
+    );
+
+    const [products, total, brandRows, categoryRows, supplierRows] =
+      await Promise.all([
+        prisma.product.findMany({
+          where,
+          orderBy: { id: "desc" },
+          include: PRODUCT_FULL_INCLUDE,
+          ...(usePagination
+            ? {
+                skip: (pageNum - 1) * pageSizeNum,
+                take: pageSizeNum,
+              }
+            : {}),
+        }),
+        prisma.product.count({ where }),
+        prisma.product.findMany({
+          where: { brand: { not: null } },
+          distinct: ["brand"],
+          select: { brand: true },
+          orderBy: { brand: "asc" },
+        }),
+        prisma.product.findMany({
+          where: { category: { not: null } },
+          distinct: ["category"],
+          select: { category: true },
+          orderBy: { category: "asc" },
+        }),
+        prisma.product.findMany({
+          where: { supplier: { not: null } },
+          distinct: ["supplier"],
+          select: { supplier: true },
+          orderBy: { supplier: "asc" },
+        }),
+      ]);
 
     return NextResponse.json({
       products: products.map(serializeProduct),
+      total,
+      page: usePagination ? pageNum : 1,
+      pageSize: usePagination ? pageSizeNum : products.length,
+      facets: {
+        brands: brandRows
+          .map((r) => r.brand)
+          .filter((v): v is string => Boolean(v)),
+        categories: categoryRows
+          .map((r) => r.category)
+          .filter((v): v is string => Boolean(v)),
+        suppliers: supplierRows
+          .map((r) => r.supplier)
+          .filter((v): v is string => Boolean(v)),
+      },
     });
   } catch (error) {
     return handleApiError(error, "Não foi possível listar os produtos.");
@@ -123,11 +156,16 @@ export async function POST(request: Request) {
         sku: data.sku,
         ean: data.ean ?? null,
         name: data.name,
+        brand: data.brand ?? null,
+        category: data.category ?? null,
+        supplier: data.supplier ?? null,
         weight: data.weight,
         width: data.width ?? null,
         length: data.length ?? null,
         height: data.height ?? null,
         costPrice: data.costPrice,
+        competitorPrice: data.competitorPrice ?? null,
+        minMarginPercent: data.minMarginPercent ?? null,
         isKit: data.isKit,
         kitItems: data.isKit
           ? {
@@ -138,7 +176,7 @@ export async function POST(request: Request) {
             }
           : undefined,
       },
-      include: PRODUCT_INCLUDE,
+      include: PRODUCT_FULL_INCLUDE,
     });
 
     await recordAuditLog({

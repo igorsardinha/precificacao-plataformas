@@ -40,11 +40,16 @@ export interface ProductDTO {
   sku: string;
   ean: string | null;
   name: string;
+  brand: string | null;
+  category: string | null;
+  supplier: string | null;
   weight: number;
   width: number | null;
   length: number | null;
   height: number | null;
   costPrice: number;
+  competitorPrice: number | null;
+  minMarginPercent: number | null;
   effectiveCostPrice: number;
   costSource: ProductCostSource;
   isKit: boolean;
@@ -211,11 +216,22 @@ export function serializeProduct(
     sku: product.sku,
     ean: product.ean,
     name: product.name,
+    brand: product.brand ?? null,
+    category: product.category ?? null,
+    supplier: product.supplier ?? null,
     weight: Number(product.weight),
     width: product.width !== null ? Number(product.width) : null,
     length: product.length !== null ? Number(product.length) : null,
     height: product.height !== null ? Number(product.height) : null,
     costPrice: resolved.costPrice,
+    competitorPrice:
+      product.competitorPrice !== null && product.competitorPrice !== undefined
+        ? Number(product.competitorPrice)
+        : null,
+    minMarginPercent:
+      product.minMarginPercent !== null && product.minMarginPercent !== undefined
+        ? Number(product.minMarginPercent)
+        : null,
     effectiveCostPrice: resolved.effectiveCostPrice,
     costSource: resolved.costSource,
     isKit: product.isKit,
@@ -387,6 +403,7 @@ export interface PricingTableItemDTO {
   id: number;
   productId: number;
   salePrice: number;
+  snapshotCostPrice: number | null;
   customFreight: number | null;
   offerOptionalFreeShipping: boolean;
   otherAdditions: number | null;
@@ -435,6 +452,10 @@ export function serializePricingTableItem(
     id: item.id,
     productId: item.productId,
     salePrice: Number(item.salePrice),
+    snapshotCostPrice:
+      item.snapshotCostPrice !== null && item.snapshotCostPrice !== undefined
+        ? Number(item.snapshotCostPrice)
+        : null,
     customFreight:
       item.customFreight !== null ? Number(item.customFreight) : null,
     offerOptionalFreeShipping: item.offerOptionalFreeShipping,

@@ -110,7 +110,12 @@ export interface ProductBulkUpdateItem {
   id: number;
   ean: string | null;
   name: string;
+  brand: string | null;
+  category: string | null;
+  supplier: string | null;
   costPrice: number;
+  competitorPrice: number | null;
+  minMarginPercent: number | null;
   weight: number;
   width: number | null;
   length: number | null;
@@ -133,7 +138,12 @@ export async function bulkUpdateProducts(
           ${item.id}::integer,
           ${item.ean}::text,
           ${item.name}::text,
+          ${item.brand}::text,
+          ${item.category}::text,
+          ${item.supplier}::text,
           ${item.costPrice}::numeric(10, 2),
+          ${item.competitorPrice}::numeric(10, 2),
+          ${item.minMarginPercent}::numeric(6, 2),
           ${item.weight}::numeric(10, 3),
           ${item.width}::numeric(10, 2),
           ${item.length}::numeric(10, 2),
@@ -146,14 +156,19 @@ export async function bulkUpdateProducts(
       SET
         "ean" = v."ean",
         "name" = v."name",
+        "brand" = v."brand",
+        "category" = v."category",
+        "supplier" = v."supplier",
         "costPrice" = v."costPrice",
+        "competitorPrice" = v."competitorPrice",
+        "minMarginPercent" = v."minMarginPercent",
         "weight" = v."weight",
         "width" = v."width",
         "length" = v."length",
         "height" = v."height",
         "updatedAt" = NOW()
       FROM (VALUES ${Prisma.join(values)}) AS v(
-        "id", "ean", "name", "costPrice", "weight", "width", "length", "height"
+        "id", "ean", "name", "brand", "category", "supplier", "costPrice", "competitorPrice", "minMarginPercent", "weight", "width", "length", "height"
       )
       WHERE p."id" = v."id"
     `);

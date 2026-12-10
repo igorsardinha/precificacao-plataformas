@@ -30,6 +30,13 @@ export interface ProductPlatformReportRow {
   sku: string;
   ean: string | null;
   productName: string;
+  brand: string | null;
+  category: string | null;
+  supplier: string | null;
+  competitorPrice: number | null;
+  minMarginPercent: number | null;
+  aboveCompetitor: boolean;
+  belowMinMargin: boolean;
   isKit: boolean;
   costSource: ProductDTO["costSource"];
   platformId: number;
@@ -203,7 +210,7 @@ export function classifyMargin(
   return "healthy";
 }
 
-function resolveFreightValue(params: {
+export function resolveFreightValue(params: {
   platform: PlatformWithShippingDTO | undefined;
   shippingTableId: number | null;
   shippingTableById: Map<number, ShippingTableDTO>;
@@ -401,6 +408,13 @@ export function buildManagerReport(
       calc.profitMarginPercent,
       lowMarginThreshold
     );
+    const aboveCompetitor =
+      product.competitorPrice !== null &&
+      product.competitorPrice > 0 &&
+      calc.salePrice > product.competitorPrice + 0.005;
+    const belowMinMargin =
+      product.minMarginPercent !== null &&
+      calc.profitMarginPercent < product.minMarginPercent;
 
     pricedProductIds.add(product.id);
 
@@ -410,6 +424,13 @@ export function buildManagerReport(
       sku: product.sku,
       ean: product.ean,
       productName: product.name,
+      brand: product.brand,
+      category: product.category,
+      supplier: product.supplier,
+      competitorPrice: product.competitorPrice,
+      minMarginPercent: product.minMarginPercent,
+      aboveCompetitor,
+      belowMinMargin,
       isKit: product.isKit,
       costSource: product.costSource,
       platformId: platform.id,
@@ -538,6 +559,13 @@ export function buildManagerReport(
           calc.profitMarginPercent,
           lowMarginThreshold
         );
+        const aboveCompetitor =
+          product.competitorPrice !== null &&
+          product.competitorPrice > 0 &&
+          calc.salePrice > product.competitorPrice + 0.005;
+        const belowMinMargin =
+          product.minMarginPercent !== null &&
+          calc.profitMarginPercent < product.minMarginPercent;
 
         tableRows.push({
           key: `table-${table.id}-${product.id}`,
@@ -545,6 +573,13 @@ export function buildManagerReport(
           sku: product.sku,
           ean: product.ean,
           productName: product.name,
+          brand: product.brand,
+          category: product.category,
+          supplier: product.supplier,
+          competitorPrice: product.competitorPrice,
+          minMarginPercent: product.minMarginPercent,
+          aboveCompetitor,
+          belowMinMargin,
           isKit: product.isKit,
           costSource: product.costSource,
           platformId: table.platformId,
@@ -725,6 +760,36 @@ export function buildManagerReport(
       count: lowMarginCount,
       href: "/relatorios?tab=produtos&status=low",
       actionLabel: "Ver margens baixas",
+    });
+  }
+
+  const aboveCompetitorCount = productRows.filter(
+    (r) => r.aboveCompetitor
+  ).length;
+  if (aboveCompetitorCount > 0) {
+    alerts.push({
+      id: "above-competitor",
+      severity: "warning",
+      title: "Preços acima da concorrência",
+      description: `${aboveCompetitorCount} precificação(ões) estão acima do preço de concorrente cadastrado.`,
+      count: aboveCompetitorCount,
+      href: "/precificacao/matriz",
+      actionLabel: "Comparar na Matriz",
+    });
+  }
+
+  const belowMinMarginCount = productRows.filter(
+    (r) => r.belowMinMargin
+  ).length;
+  if (belowMinMarginCount > 0) {
+    alerts.push({
+      id: "below-min-margin",
+      severity: "warning",
+      title: "Itens abaixo da margem mínima do SKU",
+      description: `${belowMinMarginCount} precificação(ões) estão abaixo da margem mínima definida no produto.`,
+      count: belowMinMarginCount,
+      href: "/precificacao/matriz",
+      actionLabel: "Revisar na Matriz",
     });
   }
 

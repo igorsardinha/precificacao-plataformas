@@ -7,11 +7,15 @@ import { slugify } from "@/lib/validators";
 
 const exportRequestSchema = z.object({
   platformName: z.string().trim().min(1).max(100),
+  format: z
+    .enum(["analytical", "marketplace_xlsx", "marketplace_csv"])
+    .default("analytical"),
   includeOtherAdditions: z.boolean().default(false),
   includeOtherDiscounts: z.boolean().default(false),
   rows: z.array(
     z.object({
       sku: z.string(),
+      ean: z.string().nullable().optional(),
       name: z.string(),
       costPrice: z.number(),
       salePrice: z.number(),
@@ -33,8 +37,63 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const data = exportRequestSchema.parse(body);
+    const safeSlug = slugify(data.platformName) || "plataforma";
+
+    if (data.format === "marketplace_csv") {
+      const lines = ["SKU;EAN;Nome do Produto;Preco de Venda"];
+      for (const row of data.rows) {
+        const cleanSku = row.sku.replace(/;/g, "");
+        const cleanEan = (row.ean ?? "").replace(/;/g, "");
+        const cleanName = row.name.replace(/;/g, ",");
+        const priceStr = row.salePrice.toFixed(2).replace(".", ",");
+        lines.push(`${cleanSku};${cleanEan};${cleanName};${priceStr}`);
+      }
+      const csvContent = `\uFEFF${lines.join("\r\n")}\r\n`;
+
+      return new NextResponse(csvContent, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="precos-marketplace-${safeSlug}.csv"`,
+        },
+      });
+    }
 
     const workbook = new ExcelJS.Workbook();
+
+    if (data.format === "marketplace_xlsx") {
+      const sheet = workbook.addWorksheet("Precos Marketplace");
+      sheet.columns = [
+        { header: "SKU", key: "sku", width: 20 },
+        { header: "EAN", key: "ean", width: 18 },
+        { header: "Nome do Produto", key: "name", width: 42 },
+        { header: "Preco de Venda", key: "salePrice", width: 18 },
+      ];
+      sheet.getRow(1).font = { bold: true };
+      sheet.getColumn("sku").numFmt = "@";
+      sheet.getColumn("ean").numFmt = "@";
+      sheet.getColumn("salePrice").numFmt = "0.00";
+
+      for (const row of data.rows) {
+        sheet.addRow({
+          sku: row.sku,
+          ean: row.ean ?? "",
+          name: row.name,
+          salePrice: Number(row.salePrice.toFixed(2)),
+        });
+      }
+
+      const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+      return new NextResponse(new Uint8Array(buffer), {
+        status: 200,
+        headers: {
+          "Content-Type":
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="precos-marketplace-${safeSlug}.xlsx"`,
+        },
+      });
+    }
+
     const sheet = workbook.addWorksheet("Precificacao");
 
     const columns: Array<{ header: string; key: string; width: number }> = [
@@ -66,7 +125,6 @@ export async function POST(request: Request) {
     );
 
     sheet.columns = columns;
-
     sheet.getRow(1).font = { bold: true };
 
     for (const row of data.rows) {
@@ -106,7 +164,6 @@ export async function POST(request: Request) {
     sheet.getColumn("profitMarginPercent").numFmt = "0.00%";
 
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
-    const safeSlug = slugify(data.platformName) || "plataforma";
 
     return new NextResponse(new Uint8Array(buffer), {
       status: 200,

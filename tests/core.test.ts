@@ -54,6 +54,11 @@ import { evaluateRateLimitState } from "../src/lib/rate-limit";
 import { sanitizeAuditDetails } from "../src/lib/audit";
 import { isValidCronAuthorization } from "../src/lib/maintenance";
 import { buildHeaderNotifications } from "../src/lib/notifications";
+import {
+  evaluatePricingTableStaleness,
+  recalculatePricingTableItems,
+} from "../src/lib/pricing-table-health";
+import { buildSkuPlatformMatrix } from "../src/lib/comparison-matrix";
 
 describe("Segurança de senha (scrypt)", () => {
   it("gera hashes distintos com salt único e valida corretamente", () => {
@@ -1110,11 +1115,16 @@ describe("Relatórios do Gestor e Indicadores do Dashboard", () => {
         sku: "SKU-HEALTHY",
         ean: "7891000000018",
         name: "Produto Saudável",
+        brand: null,
+        category: null,
+        supplier: null,
         weight: 0.4,
         width: 10,
         length: 12,
         height: 5,
         costPrice: 30,
+        competitorPrice: null,
+        minMarginPercent: null,
         effectiveCostPrice: 20,
         costSource: "negotiation" as const,
         isKit: false,
@@ -1128,11 +1138,16 @@ describe("Relatórios do Gestor e Indicadores do Dashboard", () => {
         sku: "SKU-NEG",
         ean: null,
         name: "Kit Prejuízo",
+        brand: null,
+        category: null,
+        supplier: null,
         weight: 0.8,
         width: null,
         length: null,
         height: null,
         costPrice: 50,
+        competitorPrice: null,
+        minMarginPercent: null,
         effectiveCostPrice: 50,
         costSource: "kit_components" as const,
         isKit: true,
@@ -1146,11 +1161,16 @@ describe("Relatórios do Gestor e Indicadores do Dashboard", () => {
         sku: "SKU-ZERO",
         ean: "7891000000032",
         name: "Produto Sem Preço e Custo Zero",
+        brand: null,
+        category: null,
+        supplier: null,
         weight: 0.2,
         width: null,
         length: null,
         height: null,
         costPrice: 0,
+        competitorPrice: null,
+        minMarginPercent: null,
         effectiveCostPrice: 0,
         costSource: "base" as const,
         isKit: false,
@@ -1251,6 +1271,7 @@ describe("Relatórios do Gestor e Indicadores do Dashboard", () => {
             id: 501,
             productId: 1,
             salePrice: 100,
+            snapshotCostPrice: 20,
             customFreight: 10,
             offerOptionalFreeShipping: false,
             otherAdditions: null,
@@ -1394,11 +1415,16 @@ describe("Relatórios do Gestor e Indicadores do Dashboard", () => {
         sku: "SKU-SHARED-FREIGHT",
         ean: "7890000000011",
         name: "Produto Leve",
+        brand: null,
+        category: null,
+        supplier: null,
         weight: 0.25,
         width: null,
         length: null,
         height: null,
         costPrice: 15,
+        competitorPrice: null,
+        minMarginPercent: null,
         effectiveCostPrice: 15,
         costSource: "base" as const,
         isKit: false,
@@ -1629,11 +1655,16 @@ describe("Personalização da Empresa (Branding e Tema)", () => {
           sku: "SKU-LOGO-1",
           ean: "7890000000011",
           name: "Item Teste",
+          brand: null,
+          category: null,
+          supplier: null,
           weight: 0.3,
           width: null,
           length: null,
           height: null,
           costPrice: 20,
+          competitorPrice: null,
+          minMarginPercent: null,
           effectiveCostPrice: 20,
           costSource: "base",
           isKit: false,
@@ -1708,6 +1739,7 @@ describe("Personalização da Empresa (Branding e Tema)", () => {
               id: 1,
               productId: 1,
               salePrice: 80,
+              snapshotCostPrice: 20,
               customFreight: 10,
               offerOptionalFreeShipping: false,
               otherAdditions: null,
@@ -1892,5 +1924,259 @@ describe("Segurança, Auditoria, Manutenção e Notificações (Blocos 1 e 4)", 
     assert.equal(items[3].id, "expiring-negotiations");
     assert.equal(items[4].id, "products-without-cost");
     assert.equal(items[4].severity, "info");
+  });
+});
+
+describe("Taxonomia, Concorrência, Matriz Comparativa e Recálculo de Tabelas (Blocos 2 e 3)", () => {
+  it("valida productSchema com marca, categoria, fornecedor, preço concorrente e margem mínima", () => {
+    const parsed = productSchema.parse({
+      sku: "SKU-TAX-1",
+      name: "Mouse Gamer RGB",
+      brand: " Logitech ",
+      category: " Periféricos ",
+      supplier: " Distribuidora Sul ",
+      costPrice: 80,
+      competitorPrice: 159.9,
+      minMarginPercent: 18,
+      weight: 0.35,
+    });
+
+    assert.equal(parsed.brand, "Logitech");
+    assert.equal(parsed.category, "Periféricos");
+    assert.equal(parsed.supplier, "Distribuidora Sul");
+    assert.equal(parsed.competitorPrice, 159.9);
+    assert.equal(parsed.minMarginPercent, 18);
+  });
+
+  it("faz round-trip de buildProductTemplateXlsx + parseProductSpreadsheet com taxonomia e concorrência", async () => {
+    const buffer = await buildProductTemplateXlsx([
+      {
+        sku: "SKU-XLSX-TAX",
+        ean: "7891000000094",
+        name: "Teclado Mecânico",
+        brand: "Redragon",
+        category: "Teclados",
+        supplier: "Importadora SP",
+        costPrice: 120,
+        competitorPrice: 249.9,
+        minMarginPercent: 15,
+        weight: 0.85,
+      },
+    ]);
+
+    const parsed = await parseProductSpreadsheet(buffer, "modelo.xlsx");
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].parseError, null);
+    assert.equal(parsed[0].brand, "Redragon");
+    assert.equal(parsed[0].category, "Teclados");
+    assert.equal(parsed[0].supplier, "Importadora SP");
+    assert.equal(parsed[0].competitorPrice, 249.9);
+    assert.equal(parsed[0].minMarginPercent, 15);
+  });
+
+  it("detecta tabela desatualizada quando custo muda e recalcula preço em 1 clique mantendo margem alvo", () => {
+    const productsMap = new Map([
+      [
+        1,
+        {
+          id: 1,
+          sku: "SKU-RECALC",
+          ean: null,
+          name: "Fone Bluetooth",
+          brand: "JBL",
+          category: "Áudio",
+          supplier: null,
+          weight: 0.3,
+          width: null,
+          length: null,
+          height: null,
+          costPrice: 50,
+          competitorPrice: 140,
+          minMarginPercent: 15,
+          effectiveCostPrice: 50, // subiu de 30 para 50
+          costSource: "base" as const,
+          isKit: false,
+          kitItems: [],
+          activeNegotiationPrice: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+    ]);
+
+    const table = {
+      id: 10,
+      name: "Tabela Padrão Shopee",
+      description: null,
+      platformId: 1,
+      platform: { id: 1, name: "Shopee", slug: "shopee", color: "#ee4d2d" },
+      shippingTableId: null,
+      shippingTableName: null,
+      tableTypeId: null,
+      tableTypeName: null,
+      pricingTypeId: null,
+      pricingTypeName: null,
+      commissionRate: 15,
+      fixedFee: 4,
+      taxRateOnCost: 10,
+      defaultFreight: 10,
+      targetMargin: 20,
+      enableOtherAdditions: false,
+      otherAdditionsType: "fixed" as const,
+      defaultOtherAdditions: 0,
+      enableOtherDiscounts: false,
+      otherDiscountsType: "fixed" as const,
+      defaultOtherDiscounts: 0,
+      createdByName: "Admin",
+      itemCount: 1,
+      items: [
+        {
+          id: 1,
+          productId: 1,
+          salePrice: 72,
+          snapshotCostPrice: 30, // salvo quando custo era R$ 30
+          customFreight: 10,
+          offerOptionalFreeShipping: false,
+          otherAdditions: null,
+          otherDiscounts: null,
+        },
+      ],
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    };
+
+    const staleness = evaluatePricingTableStaleness(table, productsMap);
+    assert.equal(staleness.isStale, true);
+    assert.equal(staleness.affectedItemCount, 1);
+    assert.equal(staleness.costIncreasedCount, 1);
+    assert.equal(staleness.negativeMarginCount, 1);
+    assert.equal(staleness.maxCostDelta, 20);
+    assert.deepEqual(staleness.affectedSkus, ["SKU-RECALC"]);
+
+    const recalculated = recalculatePricingTableItems({
+      table,
+      productsById: productsMap,
+    });
+    assert.equal(recalculated.length, 1);
+    assert.equal(recalculated[0].snapshotCostPrice, 50);
+    assert.equal(recalculated[0].priceChanged, true);
+
+    const checkCalc = calculatePricingRow({
+      costPrice: 50,
+      salePrice: recalculated[0].salePrice,
+      commissionRate: 15,
+      fixedFee: 4,
+      freight: 10,
+      taxRateOnCost: 10,
+    });
+    assert.ok(Math.abs(checkCalc.profitMarginPercent - 20) <= 0.1);
+  });
+
+  it("monta matriz comparativa SKU x Plataformas com destaque de melhor canal, concorrente e margem mínima", () => {
+    const matrix = buildSkuPlatformMatrix({
+      products: [
+        {
+          id: 1,
+          sku: "SKU-MAT",
+          ean: "7891111111111",
+          name: "Webcam Full HD",
+          brand: "Logitech",
+          category: "Vídeo",
+          supplier: "Distribuidora A",
+          weight: 0.4,
+          width: null,
+          length: null,
+          height: null,
+          costPrice: 50,
+          competitorPrice: 110,
+          minMarginPercent: 18,
+          effectiveCostPrice: 50,
+          costSource: "base",
+          isKit: false,
+          kitItems: [],
+          activeNegotiationPrice: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+      platforms: [
+        {
+          id: 1,
+          name: "Shopee",
+          slug: "shopee",
+          color: "#ee4d2d",
+          logoDataUrl: null,
+          commissionRate: 20,
+          fixedFee: 4,
+          notes: null,
+          active: true,
+          shippingTableCount: 0,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          shippingTables: [],
+        },
+        {
+          id: 2,
+          name: "TikTok Shop",
+          slug: "tiktok-shop",
+          color: "#0f172a",
+          logoDataUrl: null,
+          commissionRate: 6,
+          fixedFee: 2,
+          notes: null,
+          active: true,
+          shippingTableCount: 0,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          shippingTables: [],
+        },
+      ],
+      savedPrices: [
+        {
+          id: 1,
+          productId: 1,
+          platformId: 1,
+          shippingTableId: null,
+          salePrice: 120, // acima do concorrente (110)
+          customFreight: 10,
+          offerOptionalFreeShipping: false,
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+        {
+          id: 2,
+          productId: 1,
+          platformId: 2,
+          shippingTableId: null,
+          salePrice: 105, // abaixo do concorrente e margem alta no TikTok
+          customFreight: 10,
+          offerOptionalFreeShipping: false,
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+    });
+
+    assert.equal(matrix.rows.length, 1);
+    const row = matrix.rows[0];
+    assert.equal(row.bestPlatformId, 2); // TikTok com comissão menor dá margem melhor
+    assert.equal(row.cellsByPlatformId[1].aboveCompetitor, true);
+    assert.equal(row.cellsByPlatformId[2].aboveCompetitor, false);
+    assert.equal(matrix.summary.aboveCompetitorCellsCount, 1);
+    assert.equal(matrix.summary.fullyPricedProductsCount, 1);
+  });
+
+  it("inclui alerta de tabelas salvas desatualizadas nas notificações do cabeçalho", () => {
+    const items = buildHeaderNotifications({
+      usesDefaultPassword: false,
+      expiredNegotiationsCount: 0,
+      expiringSoonNegotiationsCount: 0,
+      productsWithoutCostCount: 0,
+      lossPricesCount: 0,
+      stalePricingTablesCount: 3,
+    });
+
+    assert.equal(items.length, 1);
+    assert.equal(items[0].id, "stale-pricing-tables");
+    assert.equal(items[0].href, "/precificacao/tabelas?status=stale");
+    assert.equal(items[0].count, 3);
   });
 });

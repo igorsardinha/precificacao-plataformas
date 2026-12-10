@@ -1,12 +1,17 @@
 "use client";
 
 import {
+  AlertTriangle,
   Calculator,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  FileSpreadsheet,
   FolderOpen,
   Layers,
   ListChecks,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -23,6 +28,7 @@ import {
   suggestSalePriceForMargin,
   type AdjustmentMode,
 } from "@/lib/pricing";
+import { evaluatePricingTableStaleness } from "@/lib/pricing-table-health";
 import type {
   PlatformDTO,
   PricingOptionDTO,
@@ -275,6 +281,11 @@ export function PricingCalculatorClient({
 
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "simple" | "kit">("all");
+  const [brandFilter, setBrandFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [supplierFilter, setSupplierFilter] = useState("all");
+  const [calcPage, setCalcPage] = useState(1);
+  const [calcPageSize, setCalcPageSize] = useState(50);
   const [includedProductIds, setIncludedProductIds] = useState<number[]>(() => {
     const validIds = new Set(products.map((p) => p.id));
     if (matchedInitialTable) {
@@ -286,6 +297,8 @@ export function PricingCalculatorClient({
   });
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [recalculatingActiveTable, setRecalculatingActiveTable] =
+    useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -296,6 +309,9 @@ export function PricingCalculatorClient({
   const [bulkTypeFilter, setBulkTypeFilter] = useState<"all" | "simple" | "kit">(
     "all"
   );
+  const [bulkBrandFilter, setBulkBrandFilter] = useState("all");
+  const [bulkCategoryFilter, setBulkCategoryFilter] = useState("all");
+  const [bulkSupplierFilter, setBulkSupplierFilter] = useState("all");
   const [bulkSelectionFilter, setBulkSelectionFilter] = useState<
     "all" | "selected" | "unselected"
   >("all");
@@ -441,21 +457,65 @@ export function PricingCalculatorClient({
     [products, includedProductIdSet]
   );
 
+  const facetOptions = useMemo(() => {
+    const brands = new Set<string>();
+    const categories = new Set<string>();
+    const suppliers = new Set<string>();
+    for (const p of products) {
+      if (p.brand) brands.add(p.brand);
+      if (p.category) categories.add(p.category);
+      if (p.supplier) suppliers.add(p.supplier);
+    }
+    const sortPt = (a: string, b: string) => a.localeCompare(b, "pt-BR");
+    return {
+      brands: Array.from(brands).sort(sortPt),
+      categories: Array.from(categories).sort(sortPt),
+      suppliers: Array.from(suppliers).sort(sortPt),
+    };
+  }, [products]);
+
+  const productsById = useMemo(
+    () => new Map(products.map((p) => [p.id, p])),
+    [products]
+  );
+
+  const activeTableStaleness = useMemo(() => {
+    if (!activePricingTable) return null;
+    return evaluatePricingTableStaleness(activePricingTable, productsById);
+  }, [activePricingTable, productsById]);
+
   const filteredProducts = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return products.filter((p) => {
       if (!includedProductIdSet.has(p.id)) return false;
       if (typeFilter === "simple" && p.isKit) return false;
       if (typeFilter === "kit" && !p.isKit) return false;
+      if (brandFilter !== "all" && (p.brand ?? "") !== brandFilter) return false;
+      if (categoryFilter !== "all" && (p.category ?? "") !== categoryFilter) {
+        return false;
+      }
+      if (supplierFilter !== "all" && (p.supplier ?? "") !== supplierFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.sku.toLowerCase().includes(q) ||
         (p.ean ?? "").toLowerCase().includes(q) ||
         p.name.toLowerCase().includes(q) ||
+        (p.brand ?? "").toLowerCase().includes(q) ||
+        (p.category ?? "").toLowerCase().includes(q) ||
         String(p.id) === q
       );
     });
-  }, [products, includedProductIdSet, searchTerm, typeFilter]);
+  }, [
+    products,
+    includedProductIdSet,
+    searchTerm,
+    typeFilter,
+    brandFilter,
+    categoryFilter,
+    supplierFilter,
+  ]);
 
   const bulkSelectedSet = useMemo(
     () => new Set(bulkSelectedIds),
@@ -467,6 +527,21 @@ export function PricingCalculatorClient({
     return products.filter((p) => {
       if (bulkTypeFilter === "simple" && p.isKit) return false;
       if (bulkTypeFilter === "kit" && !p.isKit) return false;
+      if (bulkBrandFilter !== "all" && (p.brand ?? "") !== bulkBrandFilter) {
+        return false;
+      }
+      if (
+        bulkCategoryFilter !== "all" &&
+        (p.category ?? "") !== bulkCategoryFilter
+      ) {
+        return false;
+      }
+      if (
+        bulkSupplierFilter !== "all" &&
+        (p.supplier ?? "") !== bulkSupplierFilter
+      ) {
+        return false;
+      }
       const isSelected = bulkSelectedSet.has(p.id);
       if (bulkSelectionFilter === "selected" && !isSelected) return false;
       if (bulkSelectionFilter === "unselected" && isSelected) return false;
@@ -475,6 +550,8 @@ export function PricingCalculatorClient({
         p.sku.toLowerCase().includes(q) ||
         (p.ean ?? "").toLowerCase().includes(q) ||
         p.name.toLowerCase().includes(q) ||
+        (p.brand ?? "").toLowerCase().includes(q) ||
+        (p.category ?? "").toLowerCase().includes(q) ||
         String(p.id) === q
       );
     });
@@ -482,6 +559,9 @@ export function PricingCalculatorClient({
     products,
     bulkSearchTerm,
     bulkTypeFilter,
+    bulkBrandFilter,
+    bulkCategoryFilter,
+    bulkSupplierFilter,
     bulkSelectionFilter,
     bulkSelectedSet,
   ]);
@@ -500,6 +580,9 @@ export function PricingCalculatorClient({
     setBulkSelectedIds(includedProductIds);
     setBulkSearchTerm("");
     setBulkTypeFilter("all");
+    setBulkBrandFilter("all");
+    setBulkCategoryFilter("all");
+    setBulkSupplierFilter("all");
     setBulkSelectionFilter("all");
     setBulkSkuText("");
     setBulkSkuFeedback(null);
@@ -752,6 +835,17 @@ export function PricingCalculatorClient({
       avgMargin,
     };
   }, [calculatedRows]);
+
+  const calcTotalPages = Math.max(
+    1,
+    calcPageSize <= 0 ? 1 : Math.ceil(calculatedRows.length / calcPageSize)
+  );
+  const safeCalcPage = Math.min(calcPage, calcTotalPages);
+  const paginatedRows = useMemo(() => {
+    if (calcPageSize <= 0) return calculatedRows;
+    const start = (safeCalcPage - 1) * calcPageSize;
+    return calculatedRows.slice(start, start + calcPageSize);
+  }, [calculatedRows, safeCalcPage, calcPageSize]);
 
   function computeSuggestedPrice(product: ProductDTO): number | null {
     const key = activePlatform ? priceKey(activePlatform.id, product.id) : "";
@@ -1063,6 +1157,111 @@ export function PricingCalculatorClient({
     }
   }
 
+  function applyTableToCalculatorState(table: PricingTableDTO) {
+    const prefix = `${table.platformId}:`;
+
+    setSalePriceInputs((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      for (const item of table.items) {
+        if (item.salePrice > 0) {
+          next[priceKey(table.platformId, item.productId)] = String(
+            item.salePrice
+          );
+        }
+      }
+      return next;
+    });
+
+    setCustomFreightInputs((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      for (const item of table.items) {
+        if (item.customFreight !== null) {
+          next[priceKey(table.platformId, item.productId)] = String(
+            item.customFreight
+          );
+        }
+      }
+      return next;
+    });
+
+    setOptionalFreeShippingByKey((prev) => {
+      const next: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      for (const item of table.items) {
+        if (item.offerOptionalFreeShipping) {
+          next[priceKey(table.platformId, item.productId)] = true;
+        }
+      }
+      return next;
+    });
+
+    setOtherAdditionsByKey((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      for (const item of table.items) {
+        if (item.otherAdditions !== null) {
+          next[priceKey(table.platformId, item.productId)] = String(
+            item.otherAdditions
+          );
+        }
+      }
+      return next;
+    });
+
+    setOtherDiscountsByKey((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      for (const item of table.items) {
+        if (item.otherDiscounts !== null) {
+          next[priceKey(table.platformId, item.productId)] = String(
+            item.otherDiscounts
+          );
+        }
+      }
+      return next;
+    });
+
+    const hasShippingTable =
+      table.shippingTableId !== null &&
+      allShippingTablesWithOwner.some(
+        (entry) => entry.table.id === table.shippingTableId
+      );
+
+    setSelectedPlatformId(table.platformId);
+    setSelectedShippingTableId(hasShippingTable ? table.shippingTableId : null);
+    setSelectedTableTypeId(table.tableTypeId);
+    setSelectedPricingTypeId(table.pricingTypeId);
+    setCommissionRateInput(String(table.commissionRate));
+    setFixedFeeInput(String(table.fixedFee));
+    setTaxRateOnCostInput(String(table.taxRateOnCost));
+    setDefaultFreightInput(String(table.defaultFreight));
+    setTargetMarginInput(String(table.targetMargin));
+    setEnableOtherAdditions(table.enableOtherAdditions);
+    setOtherAdditionsType(table.otherAdditionsType);
+    setDefaultOtherAdditionsInput(String(table.defaultOtherAdditions));
+    setEnableOtherDiscounts(table.enableOtherDiscounts);
+    setOtherDiscountsType(table.otherDiscountsType);
+    setDefaultOtherDiscountsInput(String(table.defaultOtherDiscounts));
+    const validIds = new Set(products.map((p) => p.id));
+    setIncludedProductIds(
+      table.items.map((item) => item.productId).filter((id) => validIds.has(id))
+    );
+    setActivePricingTable(table);
+    setSavedTables((prev) => prev.map((t) => (t.id === table.id ? table : t)));
+  }
+
   async function handleLoadSavedTable(tableSummary: PricingTableDTO) {
     setLoadingTableId(tableSummary.id);
     setLoadTableError(null);
@@ -1088,111 +1287,7 @@ export function PricingCalculatorClient({
         return;
       }
 
-      const prefix = `${table.platformId}:`;
-
-      setSalePriceInputs((prev) => {
-        const next: Record<string, string> = {};
-        for (const [k, v] of Object.entries(prev)) {
-          if (!k.startsWith(prefix)) next[k] = v;
-        }
-        for (const item of table.items) {
-          if (item.salePrice > 0) {
-            next[priceKey(table.platformId, item.productId)] = String(
-              item.salePrice
-            );
-          }
-        }
-        return next;
-      });
-
-      setCustomFreightInputs((prev) => {
-        const next: Record<string, string> = {};
-        for (const [k, v] of Object.entries(prev)) {
-          if (!k.startsWith(prefix)) next[k] = v;
-        }
-        for (const item of table.items) {
-          if (item.customFreight !== null) {
-            next[priceKey(table.platformId, item.productId)] = String(
-              item.customFreight
-            );
-          }
-        }
-        return next;
-      });
-
-      setOptionalFreeShippingByKey((prev) => {
-        const next: Record<string, boolean> = {};
-        for (const [k, v] of Object.entries(prev)) {
-          if (!k.startsWith(prefix)) next[k] = v;
-        }
-        for (const item of table.items) {
-          if (item.offerOptionalFreeShipping) {
-            next[priceKey(table.platformId, item.productId)] = true;
-          }
-        }
-        return next;
-      });
-
-      setOtherAdditionsByKey((prev) => {
-        const next: Record<string, string> = {};
-        for (const [k, v] of Object.entries(prev)) {
-          if (!k.startsWith(prefix)) next[k] = v;
-        }
-        for (const item of table.items) {
-          if (item.otherAdditions !== null) {
-            next[priceKey(table.platformId, item.productId)] = String(
-              item.otherAdditions
-            );
-          }
-        }
-        return next;
-      });
-
-      setOtherDiscountsByKey((prev) => {
-        const next: Record<string, string> = {};
-        for (const [k, v] of Object.entries(prev)) {
-          if (!k.startsWith(prefix)) next[k] = v;
-        }
-        for (const item of table.items) {
-          if (item.otherDiscounts !== null) {
-            next[priceKey(table.platformId, item.productId)] = String(
-              item.otherDiscounts
-            );
-          }
-        }
-        return next;
-      });
-
-      const hasShippingTable =
-        table.shippingTableId !== null &&
-        allShippingTablesWithOwner.some(
-          (entry) => entry.table.id === table.shippingTableId
-        );
-
-      setSelectedPlatformId(table.platformId);
-      setSelectedShippingTableId(
-        hasShippingTable ? table.shippingTableId : null
-      );
-      setSelectedTableTypeId(table.tableTypeId);
-      setSelectedPricingTypeId(table.pricingTypeId);
-      setCommissionRateInput(String(table.commissionRate));
-      setFixedFeeInput(String(table.fixedFee));
-      setTaxRateOnCostInput(String(table.taxRateOnCost));
-      setDefaultFreightInput(String(table.defaultFreight));
-      setTargetMarginInput(String(table.targetMargin));
-      setEnableOtherAdditions(table.enableOtherAdditions);
-      setOtherAdditionsType(table.otherAdditionsType);
-      setDefaultOtherAdditionsInput(String(table.defaultOtherAdditions));
-      setEnableOtherDiscounts(table.enableOtherDiscounts);
-      setOtherDiscountsType(table.otherDiscountsType);
-      setDefaultOtherDiscountsInput(String(table.defaultOtherDiscounts));
-      const validIds = new Set(products.map((p) => p.id));
-      setIncludedProductIds(
-        table.items
-          .map((item) => item.productId)
-          .filter((id) => validIds.has(id))
-      );
-      setActivePricingTable(table);
+      applyTableToCalculatorState(table);
       setLoadModalOpen(false);
       setStatusMessage(
         `Tabela "${table.name}" carregada (${table.items.length} produto(s) recuperado(s)).`
@@ -1201,6 +1296,37 @@ export function PricingCalculatorClient({
       setLoadTableError("Erro de comunicação ao carregar a tabela salva.");
     } finally {
       setLoadingTableId(null);
+    }
+  }
+
+  async function handleRecalculateActiveTable() {
+    if (!activePricingTable) return;
+    setRecalculatingActiveTable(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+
+    try {
+      const response = await fetch(
+        `/api/pricing-tables/${activePricingTable.id}/recalculate`,
+        { method: "POST" }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        setErrorMessage(
+          data.error ?? "Não foi possível recalcular a tabela ativa."
+        );
+        return;
+      }
+
+      const updatedTable: PricingTableDTO = data.table;
+      applyTableToCalculatorState(updatedTable);
+      setStatusMessage(
+        `Tabela "${updatedTable.name}" recalculada em 1 clique (${data.updatedPriceCount} preço(s) ajustado(s) para margem alvo ${updatedTable.targetMargin}%).`
+      );
+    } catch {
+      setErrorMessage("Erro de comunicação ao recalcular a tabela ativa.");
+    } finally {
+      setRecalculatingActiveTable(false);
     }
   }
 
@@ -1236,7 +1362,9 @@ export function PricingCalculatorClient({
     }
   }
 
-  async function handleExportExcel() {
+  async function handleExport(
+    format: "analytical" | "marketplace_xlsx" | "marketplace_csv"
+  ) {
     if (!activePlatform) return;
     setExporting(true);
     setErrorMessage(null);
@@ -1247,10 +1375,12 @@ export function PricingCalculatorClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           platformName: activePlatform.name,
+          format,
           includeOtherAdditions: enableOtherAdditions,
           includeOtherDiscounts: enableOtherDiscounts,
           rows: calculatedRows.map((row) => ({
             sku: row.product.sku,
+            ean: row.product.ean,
             name: row.product.name,
             costPrice: row.costPrice,
             salePrice: row.salePrice,
@@ -1275,13 +1405,18 @@ export function PricingCalculatorClient({
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `precificacao-${activePlatform.slug}.xlsx`;
+      link.download =
+        format === "marketplace_csv"
+          ? `precos-marketplace-${activePlatform.slug}.csv`
+          : format === "marketplace_xlsx"
+            ? `precos-marketplace-${activePlatform.slug}.xlsx`
+            : `precificacao-${activePlatform.slug}.xlsx`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
     } catch {
-      setErrorMessage("Erro de comunicação ao gerar o arquivo Excel.");
+      setErrorMessage("Erro de comunicação ao gerar o arquivo.");
     } finally {
       setExporting(false);
     }
@@ -1339,15 +1474,37 @@ export function PricingCalculatorClient({
           </button>
 
           {canExport ? (
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={exporting || calculatedRows.length === 0}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              <Download className="h-4 w-4 text-slate-500" aria-hidden="true" />
-              <span>{exporting ? "Exportando..." : "Exportar Excel"}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExport("analytical")}
+                disabled={exporting || calculatedRows.length === 0}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
+              >
+                <Download className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                <span>{exporting ? "Exportando..." : "Excel Analítico"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport("marketplace_xlsx")}
+                disabled={exporting || calculatedRows.length === 0}
+                title="Exportar SKU, EAN, Nome e Preço de Venda (.xlsx)"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                <span>Marketplace .xlsx</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport("marketplace_csv")}
+                disabled={exporting || calculatedRows.length === 0}
+                title="Exportar SKU;EAN;Nome;Preço (.csv)"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50"
+              >
+                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                <span>Marketplace .csv</span>
+              </button>
+            </div>
           ) : null}
 
           {canSave ? (
@@ -1362,34 +1519,83 @@ export function PricingCalculatorClient({
       </div>
 
       {activePricingTable ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-sm text-indigo-950">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
-              Tabela carregada
-            </span>
-            <span className="font-semibold">{activePricingTable.name}</span>
-            <span className="text-xs text-indigo-700">
-              • {activePricingTable.platform.name}
-            </span>
-            {activePricingTable.tableTypeName ? (
-              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-indigo-800 ring-1 ring-indigo-200">
-                Tabela: {activePricingTable.tableTypeName}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-sm text-indigo-950">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                Tabela carregada
               </span>
-            ) : null}
-            {activePricingTable.pricingTypeName ? (
-              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-indigo-800 ring-1 ring-indigo-200">
-                Precificação: {activePricingTable.pricingTypeName}
+              <span className="font-semibold">{activePricingTable.name}</span>
+              <span className="text-xs text-indigo-700">
+                • {activePricingTable.platform.name}
               </span>
-            ) : null}
+              {activePricingTable.tableTypeName ? (
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-indigo-800 ring-1 ring-indigo-200">
+                  Tabela: {activePricingTable.tableTypeName}
+                </span>
+              ) : null}
+              {activePricingTable.pricingTypeName ? (
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-indigo-800 ring-1 ring-indigo-200">
+                  Precificação: {activePricingTable.pricingTypeName}
+                </span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => setActivePricingTable(null)}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Desvincular</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setActivePricingTable(null)}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Desvincular</span>
-          </button>
+
+          {activeTableStaleness?.isStale ? (
+            <div
+              role="alert"
+              className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle
+                  className="mt-0.5 h-5 w-5 shrink-0 text-amber-600"
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="text-sm font-semibold text-amber-950">
+                    Tabela desatualizada:{" "}
+                    {activeTableStaleness.affectedItemCount} item(ns) com custo
+                    alterado após o salvamento
+                  </p>
+                  <p className="text-xs text-amber-900">
+                    SKUs afetados:{" "}
+                    {activeTableStaleness.affectedSkus.join(", ") || "—"}.
+                    Recalcule para atualizar os preços mantendo sua margem alvo (
+                    {activePricingTable.targetMargin}%).
+                  </p>
+                </div>
+              </div>
+              {canSave ? (
+                <button
+                  type="button"
+                  onClick={handleRecalculateActiveTable}
+                  disabled={recalculatingActiveTable}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-amber-600 disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${
+                      recalculatingActiveTable ? "animate-spin" : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {recalculatingActiveTable
+                      ? "Recalculando..."
+                      : "Recalcular tabela (1 clique)"}
+                  </span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -1807,93 +2013,158 @@ export function PricingCalculatorClient({
 
       {/* Tabela da Calculadora */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
-            <search className="w-full sm:max-w-sm">
-              <label htmlFor={searchInputId} className="sr-only">
-                Filtrar produtos por SKU, EAN ou nome
-              </label>
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
-                  aria-hidden="true"
-                />
-                <input
-                  id={searchInputId}
-                  type="search"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  placeholder="Filtrar por SKU, EAN ou item..."
-                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400"
-                />
-              </div>
-            </search>
+        <div className="flex flex-col gap-3 border-b border-slate-200 p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-1 flex-wrap items-center gap-2.5">
+              <search className="w-full sm:max-w-xs">
+                <label htmlFor={searchInputId} className="sr-only">
+                  Filtrar produtos por SKU, EAN, nome ou marca
+                </label>
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id={searchInputId}
+                    type="search"
+                    value={searchTerm}
+                    onChange={(e) => {
+                      setSearchTerm(e.target.value);
+                      setCalcPage(1);
+                    }}
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    placeholder="Filtrar por SKU, EAN, item ou marca..."
+                    className="min-h-10 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400"
+                  />
+                </div>
+              </search>
 
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
-              {(
-                [
-                  { id: "all", label: "Todos" },
-                  { id: "simple", label: "Simples" },
-                  { id: "kit", label: "Kits" },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setTypeFilter(tab.id)}
-                  className={`rounded-lg px-3 py-1.5 font-medium transition ${
-                    typeFilter === tab.id
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {availableProductsToAdd.length > 0 ? (
-              <select
-                aria-label="Adicionar produto à tabela"
-                value=""
-                onChange={(e) => {
-                  const id = Number(e.target.value);
-                  if (id > 0) {
-                    handleAddSingleProduct(id);
-                  }
-                }}
-                className="min-h-11 max-w-64 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
-              >
-                <option value="">+ Adicionar produto...</option>
-                {availableProductsToAdd.map((p) => (
-                  <option key={p.id} value={String(p.id)}>
-                    {p.sku}
-                    {p.ean ? ` • EAN ${p.ean}` : ""} — {p.name}
-                  </option>
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
+                {(
+                  [
+                    { id: "all", label: "Todos" },
+                    { id: "simple", label: "Simples" },
+                    { id: "kit", label: "Kits" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setTypeFilter(tab.id);
+                      setCalcPage(1);
+                    }}
+                    className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                      typeFilter === tab.id
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
                 ))}
-              </select>
-            ) : null}
+              </div>
 
-            <button
-              type="button"
-              onClick={openBulkProductsModal}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-            >
-              <ListChecks className="h-4 w-4" aria-hidden="true" />
-              <span>Escolher Produtos em Massa</span>
-              <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                {includedProductIds.length}/{products.length}
-              </span>
-            </button>
+              {facetOptions.brands.length > 0 ? (
+                <select
+                  aria-label="Filtrar por marca"
+                  value={brandFilter}
+                  onChange={(e) => {
+                    setBrandFilter(e.target.value);
+                    setCalcPage(1);
+                  }}
+                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+                >
+                  <option value="all">Todas as marcas</option>
+                  {facetOptions.brands.map((b) => (
+                    <option key={b} value={b}>
+                      Marca: {b}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
 
-            <p className="text-xs font-medium text-slate-500">
-              {calculatedRows.length} exibido(s)
-            </p>
+              {facetOptions.categories.length > 0 ? (
+                <select
+                  aria-label="Filtrar por categoria"
+                  value={categoryFilter}
+                  onChange={(e) => {
+                    setCategoryFilter(e.target.value);
+                    setCalcPage(1);
+                  }}
+                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+                >
+                  <option value="all">Todas as categorias</option>
+                  {facetOptions.categories.map((c) => (
+                    <option key={c} value={c}>
+                      Cat.: {c}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+
+              {facetOptions.suppliers.length > 0 ? (
+                <select
+                  aria-label="Filtrar por fornecedor"
+                  value={supplierFilter}
+                  onChange={(e) => {
+                    setSupplierFilter(e.target.value);
+                    setCalcPage(1);
+                  }}
+                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+                >
+                  <option value="all">Todos os fornecedores</option>
+                  {facetOptions.suppliers.map((s) => (
+                    <option key={s} value={s}>
+                      Forn.: {s}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {availableProductsToAdd.length > 0 ? (
+                <select
+                  aria-label="Adicionar produto à tabela"
+                  value=""
+                  onChange={(e) => {
+                    const id = Number(e.target.value);
+                    if (id > 0) {
+                      handleAddSingleProduct(id);
+                    }
+                  }}
+                  className="min-h-10 max-w-64 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+                >
+                  <option value="">+ Adicionar produto...</option>
+                  {availableProductsToAdd.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.sku}
+                      {p.ean ? ` • EAN ${p.ean}` : ""} — {p.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={openBulkProductsModal}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+              >
+                <ListChecks className="h-4 w-4" aria-hidden="true" />
+                <span>Escolher Produtos em Massa</span>
+                <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                  {includedProductIds.length}/{products.length}
+                </span>
+              </button>
+
+              <p className="text-xs font-medium text-slate-500">
+                {calculatedRows.length} exibido(s)
+              </p>
+            </div>
           </div>
         </div>
 
@@ -1947,13 +2218,30 @@ export function PricingCalculatorClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {calculatedRows.map((row) => {
+                {paginatedRows.map((row) => {
                   const hasSale = row.salePrice > 0;
+                  const competitorPrice = row.product.competitorPrice;
+                  const minMarginPercent = row.product.minMarginPercent;
+                  const aboveCompetitor =
+                    hasSale &&
+                    competitorPrice !== null &&
+                    competitorPrice > 0 &&
+                    row.salePrice > competitorPrice + 0.005;
+                  const competitorDiffPct =
+                    aboveCompetitor && competitorPrice
+                      ? ((row.salePrice - competitorPrice) / competitorPrice) *
+                        100
+                      : 0;
+                  const belowMinMargin =
+                    hasSale &&
+                    minMarginPercent !== null &&
+                    row.profitMarginPercent < minMarginPercent;
+
                   const marginBadgeClass = !hasSale
                     ? "bg-slate-100 text-slate-500"
                     : row.profitMarginPercent < 0
                       ? "bg-red-50 text-red-700"
-                      : row.profitMarginPercent < 15
+                      : belowMinMargin || row.profitMarginPercent < 15
                         ? "bg-amber-50 text-amber-800"
                         : "bg-emerald-50 text-emerald-700";
 
@@ -1982,7 +2270,46 @@ export function PricingCalculatorClient({
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-500">
                           Peso considerado: {row.consideredWeight.toFixed(3)} kg
+                          {row.product.brand ? ` • ${row.product.brand}` : ""}
                         </p>
+                        {competitorPrice !== null ||
+                        minMarginPercent !== null ? (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {competitorPrice !== null ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSalePriceInputs((prev) => ({
+                                    ...prev,
+                                    [row.key]: competitorPrice.toFixed(2),
+                                  }))
+                                }
+                                title="Clique para igualar ao preço do concorrente"
+                                className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                                  aboveCompetitor
+                                    ? "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                                    : "bg-sky-50 text-sky-700 hover:bg-sky-100"
+                                }`}
+                              >
+                                Concorrente: {formatCurrency(competitorPrice)}
+                                {aboveCompetitor
+                                  ? ` (+${competitorDiffPct.toFixed(1)}%)`
+                                  : ""}
+                              </button>
+                            ) : null}
+                            {minMarginPercent !== null ? (
+                              <span
+                                className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                  belowMinMargin
+                                    ? "bg-rose-100 text-rose-800"
+                                    : "bg-slate-100 text-slate-600"
+                                }`}
+                              >
+                                Margem mín.: {minMarginPercent.toFixed(1)}%
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
                       </td>
 
                       <td className="px-4 py-3 text-right tabular-nums">
@@ -2221,6 +2548,11 @@ export function PricingCalculatorClient({
                             ? `${row.profitMarginPercent.toFixed(2)}%`
                             : "—"}
                         </span>
+                        {belowMinMargin && minMarginPercent !== null ? (
+                          <span className="mt-1 block text-[10px] font-semibold text-rose-600">
+                            Abaixo de {minMarginPercent.toFixed(1)}%
+                          </span>
+                        ) : null}
                       </td>
 
                       <td className="px-3 py-3 text-center">
@@ -2243,6 +2575,56 @@ export function PricingCalculatorClient({
             </table>
           </div>
         )}
+
+        {calculatedRows.length > 0 ? (
+          <div className="flex flex-col gap-3 border-t border-slate-200 px-5 py-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <span>Itens por página:</span>
+              <select
+                aria-label="Itens por página na calculadora"
+                value={String(calcPageSize)}
+                onChange={(e) => {
+                  setCalcPageSize(Number(e.target.value));
+                  setCalcPage(1);
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800"
+              >
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+                <option value="0">Todos ({calculatedRows.length})</option>
+              </select>
+            </div>
+
+            {calcPageSize > 0 ? (
+              <div className="flex items-center gap-2">
+                <span>
+                  Página {safeCalcPage} de {calcTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeCalcPage <= 1}
+                  onClick={() => setCalcPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={safeCalcPage >= calcTotalPages}
+                  onClick={() =>
+                    setCalcPage((p) => Math.min(calcTotalPages, p + 1))
+                  }
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Próxima
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs text-slate-600">
           <strong>Fórmulas aplicadas:</strong>{" "}
@@ -2748,6 +3130,54 @@ export function PricingCalculatorClient({
               </option>
             </select>
           </div>
+
+          {facetOptions.brands.length > 0 ||
+          facetOptions.categories.length > 0 ||
+          facetOptions.suppliers.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <select
+                value={bulkBrandFilter}
+                onChange={(e) => setBulkBrandFilter(e.target.value)}
+                aria-label="Filtrar seleção em massa por marca"
+                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+              >
+                <option value="all">Todas as marcas</option>
+                {facetOptions.brands.map((b) => (
+                  <option key={b} value={b}>
+                    Marca: {b}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={bulkCategoryFilter}
+                onChange={(e) => setBulkCategoryFilter(e.target.value)}
+                aria-label="Filtrar seleção em massa por categoria"
+                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+              >
+                <option value="all">Todas as categorias</option>
+                {facetOptions.categories.map((c) => (
+                  <option key={c} value={c}>
+                    Categoria: {c}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={bulkSupplierFilter}
+                onChange={(e) => setBulkSupplierFilter(e.target.value)}
+                aria-label="Filtrar seleção em massa por fornecedor"
+                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+              >
+                <option value="all">Todos os fornecedores</option>
+                {facetOptions.suppliers.map((s) => (
+                  <option key={s} value={s}>
+                    Fornecedor: {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
             <button
