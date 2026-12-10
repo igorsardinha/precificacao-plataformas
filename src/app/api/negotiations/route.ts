@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeSpecialNegotiation } from "@/lib/serializers";
@@ -97,6 +98,18 @@ export async function POST(request: Request) {
           },
         },
       });
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "CREATE",
+      entity: "negotiation",
+      entityId: created.id,
+      summary: `Cadastrou condição comercial para ${created.product.sku} (R$ ${Number(created.purchasePrice).toFixed(2)}).`,
+      details: { sku: created.product.sku, purchasePrice: Number(created.purchasePrice), active: created.active },
+      request,
     });
 
     return NextResponse.json(

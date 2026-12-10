@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeSpecialNegotiation } from "@/lib/serializers";
@@ -66,6 +67,18 @@ export async function PATCH(request: Request, context: RouteContext) {
       },
     });
 
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "UPDATE",
+      entity: "negotiation",
+      entityId: updated.id,
+      summary: `Atualizou condição comercial #${updated.id} (${updated.product.sku}).`,
+      details: { sku: updated.product.sku, purchasePrice: Number(updated.purchasePrice), active: updated.active },
+      request,
+    });
+
     return NextResponse.json({
       negotiation: serializeSpecialNegotiation(updated),
     });
@@ -77,7 +90,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   try {
     const auth = await requireApiPermission("negotiations:delete");
     if (auth.response) return auth.response;
@@ -91,8 +104,20 @@ export async function DELETE(_request: Request, context: RouteContext) {
       );
     }
 
-    await prisma.specialNegotiation.delete({
+    const deletedNeg = await prisma.specialNegotiation.delete({
       where: { id: negotiationId },
+      include: { product: { select: { sku: true } } },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "DELETE",
+      entity: "negotiation",
+      entityId: deletedNeg.id,
+      summary: `Excluiu condição comercial #${deletedNeg.id} (${deletedNeg.product.sku}).`,
+      request,
     });
 
     return NextResponse.json({ ok: true });

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeProduct } from "@/lib/serializers";
@@ -138,6 +139,18 @@ export async function POST(request: Request) {
           : undefined,
       },
       include: PRODUCT_INCLUDE,
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "CREATE",
+      entity: "product",
+      entityId: product.id,
+      summary: `Cadastrou ${product.isKit ? "kit" : "produto"} ${product.sku} (${product.name}).`,
+      details: { sku: product.sku, isKit: product.isKit, costPrice: Number(product.costPrice) },
+      request,
     });
 
     return NextResponse.json(

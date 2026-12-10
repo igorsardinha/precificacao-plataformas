@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { getBrandingSettings } from "@/lib/branding";
 import { prisma } from "@/lib/prisma";
@@ -55,6 +56,18 @@ export async function PATCH(request: Request) {
         loginBgFrom: data.loginBgFrom,
         loginBgTo: data.loginBgTo,
       },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "UPDATE",
+      entity: "branding",
+      entityId: "1",
+      summary: `Atualizou identidade visual (${saved.companyName}).`,
+      details: data,
+      request,
     });
 
     return NextResponse.json({

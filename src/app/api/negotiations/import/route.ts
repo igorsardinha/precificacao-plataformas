@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { bulkUpdateSpecialNegotiations, chunkArray } from "@/lib/db-batch";
 import { parseNegotiationSpreadsheet } from "@/lib/negotiation-import";
@@ -273,6 +274,19 @@ export async function POST(request: Request) {
         },
         { timeout: 30000 }
       );
+    }
+
+    if (!dryRun && (created > 0 || updated > 0)) {
+      await recordAuditLog({
+        userId: auth.user.id,
+        userName: auth.user.name,
+        userEmail: auth.user.email,
+        action: "IMPORT",
+        entity: "negotiation",
+        summary: `Importou planilha de condições comerciais (${created} criada(s), ${updated} atualizada(s)).`,
+        details: { mode, created, updated, total: analyzedRows.length },
+        request,
+      });
     }
 
     const summary = {

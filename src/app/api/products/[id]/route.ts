@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeProduct } from "@/lib/serializers";
@@ -174,13 +175,25 @@ export async function PATCH(request: Request, context: RouteContext) {
       });
     });
 
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "UPDATE",
+      entity: "product",
+      entityId: updated.id,
+      summary: `Atualizou produto ${updated.sku} (${updated.name}).`,
+      details: { sku: updated.sku, costPrice: Number(updated.costPrice), isKit: updated.isKit },
+      request,
+    });
+
     return NextResponse.json({ product: serializeProduct(updated) });
   } catch (error) {
     return handleApiError(error, "Não foi possível atualizar o produto.");
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   try {
     const auth = await requireApiPermission("products:delete");
     if (auth.response) return auth.response;
@@ -211,8 +224,20 @@ export async function DELETE(_request: Request, context: RouteContext) {
       );
     }
 
-    await prisma.product.delete({
+    const deletedProduct = await prisma.product.delete({
       where: { id: productId },
+      select: { id: true, sku: true, name: true },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "DELETE",
+      entity: "product",
+      entityId: deletedProduct.id,
+      summary: `Excluiu produto ${deletedProduct.sku} (${deletedProduct.name}).`,
+      request,
     });
 
     return NextResponse.json({ ok: true });

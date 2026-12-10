@@ -8,6 +8,7 @@ import {
 } from "../src/lib/permissions";
 import {
   calculateVolumetricWeight,
+  changePasswordSchema,
   companyBrandingSchema,
   platformSchema,
   pricingCategoryCreateSchema,
@@ -49,6 +50,10 @@ import {
 } from "../src/lib/branding";
 import { formatDatePtBr, formatDateTimePtBr } from "../src/lib/date-format";
 import { isSessionCookieSecure } from "../src/lib/cookie-config";
+import { evaluateRateLimitState } from "../src/lib/rate-limit";
+import { sanitizeAuditDetails } from "../src/lib/audit";
+import { isValidCronAuthorization } from "../src/lib/maintenance";
+import { buildHeaderNotifications } from "../src/lib/notifications";
 
 describe("Segurança de senha (scrypt)", () => {
   it("gera hashes distintos com salt único e valida corretamente", () => {
@@ -76,7 +81,7 @@ describe("Controle de permissões (RBAC)", () => {
       hasAnyPermission(perms, ["users:delete", "roles:delete"]),
       false
     );
-    assert.equal(ALL_PERMISSION_CODES.length, 38);
+    assert.equal(ALL_PERMISSION_CODES.length, 39);
     assert.ok(ALL_PERMISSION_CODES.includes("reports:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("calculator:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("pricing_tables:create"));
@@ -84,6 +89,7 @@ describe("Controle de permissões (RBAC)", () => {
     assert.ok(ALL_PERMISSION_CODES.includes("negotiations:import"));
     assert.ok(ALL_PERMISSION_CODES.includes("products:import"));
     assert.ok(ALL_PERMISSION_CODES.includes("settings:edit"));
+    assert.ok(ALL_PERMISSION_CODES.includes("audit:view"));
   });
 });
 
@@ -1761,5 +1767,130 @@ describe("Configuração de Cookie de Sessão em Produção (HTTP/HTTPS)", () =>
     );
     assert.equal(isSessionCookieSecure({ NODE_ENV: "production" }), true);
     assert.equal(isSessionCookieSecure({ NODE_ENV: "development" }), false);
+  });
+});
+
+describe("Segurança, Auditoria, Manutenção e Notificações (Blocos 1 e 4)", () => {
+  it("bloqueia tentativas de login após atingir maxAttempts e reseta ao expirar janela", () => {
+    const t0 = new Date("2026-12-10T10:00:00.000Z");
+    const step4 = evaluateRateLimitState({
+      attempts: 3,
+      windowStart: t0,
+      blockedUntil: null,
+      now: new Date("2026-12-10T10:02:00.000Z"),
+      maxAttempts: 5,
+      windowMs: 15 * 60 * 1000,
+      blockMs: 15 * 60 * 1000,
+    });
+    assert.equal(step4.allowed, true);
+    assert.equal(step4.nextAttempts, 4);
+    assert.equal(step4.nextBlockedUntil, null);
+
+    const step5 = evaluateRateLimitState({
+      attempts: step4.nextAttempts,
+      windowStart: step4.nextWindowStart,
+      blockedUntil: step4.nextBlockedUntil,
+      now: new Date("2026-12-10T10:03:00.000Z"),
+      maxAttempts: 5,
+      windowMs: 15 * 60 * 1000,
+      blockMs: 15 * 60 * 1000,
+    });
+    assert.equal(step5.allowed, false);
+    assert.ok(step5.nextBlockedUntil !== null);
+    assert.equal(step5.retryAfterSeconds, 900);
+
+    const afterExpiry = evaluateRateLimitState({
+      attempts: step5.nextAttempts,
+      windowStart: step5.nextWindowStart,
+      blockedUntil: step5.nextBlockedUntil,
+      now: new Date("2026-12-10T10:20:00.000Z"),
+      maxAttempts: 5,
+      windowMs: 15 * 60 * 1000,
+      blockMs: 15 * 60 * 1000,
+    });
+    assert.equal(afterExpiry.allowed, true);
+    assert.equal(afterExpiry.nextAttempts, 1);
+    assert.equal(afterExpiry.nextBlockedUntil, null);
+  });
+
+  it("valida changePasswordSchema rejeitando confirmação divergente ou senha igual à atual", () => {
+    const valid = changePasswordSchema.safeParse({
+      currentPassword: "Admin@123",
+      newPassword: "NovaSenha@2026",
+      confirmPassword: "NovaSenha@2026",
+      revokeOtherSessions: true,
+    });
+    assert.equal(valid.success, true);
+
+    const mismatch = changePasswordSchema.safeParse({
+      currentPassword: "Admin@123",
+      newPassword: "NovaSenha@2026",
+      confirmPassword: "OutraSenha@2026",
+    });
+    assert.equal(mismatch.success, false);
+
+    const sameAsCurrent = changePasswordSchema.safeParse({
+      currentPassword: "Admin@123",
+      newPassword: "Admin@123",
+      confirmPassword: "Admin@123",
+    });
+    assert.equal(sameAsCurrent.success, false);
+  });
+
+  it("sanitiza detalhes da auditoria removendo senhas/tokens e omitindo imagens base64", () => {
+    const cleaned = sanitizeAuditDetails({
+      companyName: "Minha Loja",
+      password: "secret",
+      passwordHash: "hash123",
+      token: "tok",
+      logoDataUrl: "data:image/png;base64," + "A".repeat(400),
+      nested: { currentPassword: "123", active: true },
+    }) as Record<string, unknown>;
+
+    assert.equal(cleaned.companyName, "Minha Loja");
+    assert.equal("password" in cleaned, false);
+    assert.equal("passwordHash" in cleaned, false);
+    assert.equal("token" in cleaned, false);
+    assert.equal(cleaned.logoDataUrl, "[imagem omitida]");
+    assert.deepEqual(cleaned.nested, { active: true });
+  });
+
+  it("valida cabeçalho Authorization Bearer do cron de manutenção", () => {
+    assert.equal(
+      isValidCronAuthorization("Bearer segredo-super-forte", "segredo-super-forte"),
+      true
+    );
+    assert.equal(
+      isValidCronAuthorization("Bearer errado", "segredo-super-forte"),
+      false
+    );
+    assert.equal(
+      isValidCronAuthorization(null, "segredo-super-forte"),
+      false
+    );
+    assert.equal(
+      isValidCronAuthorization("Bearer qualquer", undefined),
+      false
+    );
+  });
+
+  it("monta notificações do cabeçalho ordenadas por severidade", () => {
+    const items = buildHeaderNotifications({
+      usesDefaultPassword: true,
+      expiredNegotiationsCount: 2,
+      expiringSoonNegotiationsCount: 3,
+      productsWithoutCostCount: 4,
+      lossPricesCount: 1,
+    });
+
+    assert.equal(items.length, 5);
+    assert.equal(items[0].id, "default-password");
+    assert.equal(items[0].severity, "critical");
+    assert.equal(items[1].id, "loss-prices");
+    assert.equal(items[1].severity, "critical");
+    assert.equal(items[2].id, "expired-negotiations");
+    assert.equal(items[3].id, "expiring-negotiations");
+    assert.equal(items[4].id, "products-without-cost");
+    assert.equal(items[4].severity, "info");
   });
 });

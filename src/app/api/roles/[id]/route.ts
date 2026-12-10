@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { roleSchema, slugify } from "@/lib/validators";
@@ -91,6 +92,18 @@ export async function PATCH(request: Request, context: RouteContext) {
       });
     });
 
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "UPDATE",
+      entity: "role",
+      entityId: updated.id,
+      summary: `Atualizou perfil ${updated.name} (${updated.permissions.length} permissões).`,
+      details: { permissionCount: updated.permissions.length },
+      request,
+    });
+
     return NextResponse.json({
       role: {
         id: updated.id,
@@ -109,7 +122,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   try {
     const auth = await requireApiPermission("roles:delete");
     if (auth.response) return auth.response;
@@ -143,7 +156,22 @@ export async function DELETE(_request: Request, context: RouteContext) {
       );
     }
 
-    await prisma.role.delete({ where: { id } });
+    const deleted = await prisma.role.delete({
+      where: { id },
+      select: { id: true, name: true },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "DELETE",
+      entity: "role",
+      entityId: deleted.id,
+      summary: `Excluiu perfil ${deleted.name}.`,
+      request,
+    });
+
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error, "Não foi possível excluir o perfil.");

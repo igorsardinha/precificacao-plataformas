@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { syncProductPlatformPricesBatch } from "@/lib/db-batch";
 import { hasPermission } from "@/lib/permissions";
@@ -230,6 +231,18 @@ export async function POST(request: Request) {
       },
       { timeout: 30000 }
     );
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "CREATE",
+      entity: "pricing_table",
+      entityId: created.id,
+      summary: `Criou tabela de precificação "${created.name}" (${created._count.items} produto(s)).`,
+      details: { platformName: created.platform.name, itemCount: created._count.items },
+      request,
+    });
 
     return NextResponse.json(
       { table: serializePricingTable(created) },

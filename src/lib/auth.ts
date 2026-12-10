@@ -18,6 +18,7 @@ export interface AuthUser {
   name: string;
   email: string;
   active: boolean;
+  usesDefaultPassword: boolean;
   role: {
     id: string;
     name: string;
@@ -25,6 +26,15 @@ export interface AuthUser {
     isSystem: boolean;
   };
   permissions: PermissionCode[];
+}
+
+export async function getCurrentSessionTokenHash(): Promise<string | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  if (!token) {
+    return null;
+  }
+  return hashToken(token);
 }
 
 function hashToken(token: string): string {
@@ -94,6 +104,7 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
           name: true,
           email: true,
           active: true,
+          usesDefaultPassword: true,
           role: {
             select: {
               id: true,
@@ -132,6 +143,7 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
     name: session.user.name,
     email: session.user.email,
     active: session.user.active,
+    usesDefaultPassword: session.user.usesDefaultPassword,
     role: {
       id: session.user.role.id,
       name: session.user.role.name,

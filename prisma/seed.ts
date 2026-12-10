@@ -194,6 +194,7 @@ async function main() {
       name: seedAdminName,
       email: seedAdminEmail,
       passwordHash: hashPassword(seedAdminPassword),
+      usesDefaultPassword: seedAdminPassword === "Admin@123",
       roleId: adminRoleId,
       active: true,
     },

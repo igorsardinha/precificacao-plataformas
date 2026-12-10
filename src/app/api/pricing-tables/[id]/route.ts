@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { syncProductPlatformPricesBatch } from "@/lib/db-batch";
 import { hasPermission } from "@/lib/permissions";
@@ -271,6 +272,18 @@ export async function PUT(request: Request, context: RouteContext) {
       { timeout: 30000 }
     );
 
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "UPDATE",
+      entity: "pricing_table",
+      entityId: updated.id,
+      summary: `Atualizou tabela de precificação "${updated.name}" (${updated._count.items} produto(s)).`,
+      details: { platformName: updated.platform.name, itemCount: updated._count.items },
+      request,
+    });
+
     return NextResponse.json({ table: serializePricingTable(updated) });
   } catch (error) {
     return handleApiError(
@@ -280,7 +293,7 @@ export async function PUT(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   try {
     const auth = await requireApiPermission("pricing_tables:delete");
     if (auth.response) return auth.response;
@@ -296,7 +309,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
 
     const existing = await prisma.pricingTable.findUnique({
       where: { id: tableId },
-      select: { id: true },
+      select: { id: true, name: true },
     });
     if (!existing) {
       return NextResponse.json(
@@ -307,6 +320,17 @@ export async function DELETE(_request: Request, context: RouteContext) {
 
     await prisma.pricingTable.delete({
       where: { id: tableId },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "DELETE",
+      entity: "pricing_table",
+      entityId: existing.id,
+      summary: `Excluiu tabela de precificação "${existing.name}".`,
+      request,
     });
 
     return NextResponse.json({ ok: true });

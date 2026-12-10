@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { getCurrentUser } from "@/lib/auth";
 import { getBrandingSettings } from "@/lib/branding";
+import { getHeaderNotificationsForUser } from "@/lib/notifications";
 
 export default async function DashboardLayout({
   children,
@@ -18,8 +19,14 @@ export default async function DashboardLayout({
     redirect("/login");
   }
 
+  const initialNotifications = await getHeaderNotificationsForUser(user);
+
   return (
-    <AppShell user={user} branding={branding}>
+    <AppShell
+      user={user}
+      branding={branding}
+      initialNotifications={initialNotifications}
+    >
       {children}
     </AppShell>
   );

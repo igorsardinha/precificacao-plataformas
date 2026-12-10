@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { roleSchema, slugify } from "@/lib/validators";
@@ -88,6 +89,18 @@ export async function POST(request: Request) {
           include: { permission: { select: { code: true } } },
         },
       },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "CREATE",
+      entity: "role",
+      entityId: role.id,
+      summary: `Criou perfil ${role.name} (${role.permissions.length} permissões).`,
+      details: { permissionCount: role.permissions.length },
+      request,
     });
 
     return NextResponse.json(

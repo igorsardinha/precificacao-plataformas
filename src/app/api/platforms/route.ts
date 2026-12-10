@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializePlatform } from "@/lib/serializers";
@@ -74,6 +75,18 @@ export async function POST(request: Request) {
         notes: data.notes,
         active: data.active,
       },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "CREATE",
+      entity: "platform",
+      entityId: platform.id,
+      summary: `Cadastrou plataforma ${platform.name} (comissão ${Number(platform.commissionRate)}%).`,
+      details: { slug: platform.slug, commissionRate: Number(platform.commissionRate), fixedFee: Number(platform.fixedFee) },
+      request,
     });
 
     return NextResponse.json(

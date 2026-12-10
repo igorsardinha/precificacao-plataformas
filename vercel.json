@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "cleanup-expired-sessions": {
+      "schedule": "0 3 * * *",
+      "timezone": "America/Sao_Paulo",
+      "path": "/api/maintenance/cleanup",
+      "requestMethod": "POST"
+    }
+  }
+}

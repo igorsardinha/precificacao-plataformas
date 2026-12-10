@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializePlatform } from "@/lib/serializers";
@@ -41,13 +42,25 @@ export async function PATCH(request: Request, context: RouteContext) {
       data: updateData,
     });
 
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "UPDATE",
+      entity: "platform",
+      entityId: updated.id,
+      summary: `Atualizou plataforma ${updated.name}.`,
+      details: { slug: updated.slug, active: updated.active, commissionRate: Number(updated.commissionRate) },
+      request,
+    });
+
     return NextResponse.json({ platform: serializePlatform(updated) });
   } catch (error) {
     return handleApiError(error, "Não foi possível atualizar a plataforma.");
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   try {
     const auth = await requireApiPermission("platforms:delete");
     if (auth.response) return auth.response;
@@ -61,8 +74,20 @@ export async function DELETE(_request: Request, context: RouteContext) {
       );
     }
 
-    await prisma.platform.delete({
+    const deletedPlatform = await prisma.platform.delete({
       where: { id: platformId },
+      select: { id: true, name: true },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "DELETE",
+      entity: "platform",
+      entityId: deletedPlatform.id,
+      summary: `Excluiu plataforma ${deletedPlatform.name}.`,
+      request,
     });
 
     return NextResponse.json({ ok: true });

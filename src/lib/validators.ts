@@ -684,3 +684,34 @@ export const companyBrandingSchema = z.object({
   loginBgFrom: hexColorSchema("Cor inicial do login"),
   loginBgTo: hexColorSchema("Cor final do login"),
 });
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z
+      .string({ error: "Informe a senha atual." })
+      .min(1, "Informe a senha atual."),
+    newPassword: z
+      .string({ error: "Informe a nova senha." })
+      .min(6, "A nova senha deve ter pelo menos 6 caracteres.")
+      .max(128, "A nova senha deve ter no máximo 128 caracteres."),
+    confirmPassword: z
+      .string({ error: "Confirme a nova senha." })
+      .min(1, "Confirme a nova senha."),
+    revokeOtherSessions: z.boolean().default(true),
+  })
+  .superRefine((data, ctx) => {
+    if (data.newPassword !== data.confirmPassword) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["confirmPassword"],
+        message: "A confirmação da nova senha não confere.",
+      });
+    }
+    if (data.newPassword === data.currentPassword) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["newPassword"],
+        message: "A nova senha deve ser diferente da senha atual.",
+      });
+    }
+  });

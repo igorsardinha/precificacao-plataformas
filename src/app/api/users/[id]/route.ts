@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
@@ -42,6 +43,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       name?: string;
       email?: string;
       passwordHash?: string;
+      usesDefaultPassword?: boolean;
       roleId?: string;
       active?: boolean;
     } = {};
@@ -50,6 +52,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (data.email !== undefined) updateData.email = data.email;
     if (data.password !== undefined) {
       updateData.passwordHash = hashPassword(data.password);
+      updateData.usesDefaultPassword = false;
     }
     if (data.roleId !== undefined) updateData.roleId = data.roleId;
     if (data.active !== undefined) updateData.active = data.active;
@@ -80,6 +83,22 @@ export async function PATCH(request: Request, context: RouteContext) {
       await prisma.session.deleteMany({ where: { userId: id } });
     }
 
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "UPDATE",
+      entity: "user",
+      entityId: user.id,
+      summary: `Atualizou usuário ${user.name} (${user.email}).`,
+      details: {
+        roleName: user.role.name,
+        active: user.active,
+        passwordReset: data.password !== undefined,
+      },
+      request,
+    });
+
     return NextResponse.json({
       user: {
         ...user,
@@ -92,7 +111,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   try {
     const auth = await requireApiPermission("users:delete");
     if (auth.response) return auth.response;
@@ -105,8 +124,20 @@ export async function DELETE(_request: Request, context: RouteContext) {
       );
     }
 
-    await prisma.user.delete({
+    const deletedUser = await prisma.user.delete({
       where: { id },
+      select: { id: true, name: true, email: true },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "DELETE",
+      entity: "user",
+      entityId: deletedUser.id,
+      summary: `Excluiu usuário ${deletedUser.name} (${deletedUser.email}).`,
+      request,
     });
 
     return NextResponse.json({ ok: true });

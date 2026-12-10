@@ -7,8 +7,11 @@
     "build": "next build",
     "start": "next start -p 3030",
     "lint": "eslint",
+    "postinstall": "prisma generate",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "test": "tsx --test tests/*.test.ts"
   },

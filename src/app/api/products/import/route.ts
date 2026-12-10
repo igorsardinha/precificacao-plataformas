@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { bulkUpdateProducts, chunkArray } from "@/lib/db-batch";
 import { hasPermission } from "@/lib/permissions";
@@ -250,6 +251,19 @@ export async function POST(request: Request) {
         },
         { timeout: 30000 }
       );
+    }
+
+    if (!dryRun && (created > 0 || updated > 0)) {
+      await recordAuditLog({
+        userId: auth.user.id,
+        userName: auth.user.name,
+        userEmail: auth.user.email,
+        action: "IMPORT",
+        entity: "product",
+        summary: `Importou planilha de produtos (${created} criado(s), ${updated} atualizado(s)).`,
+        details: { mode, created, updated, totalRows: analyzedRows.length },
+        request,
+      });
     }
 
     const summary = {

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
@@ -102,6 +103,18 @@ export async function POST(request: Request) {
           },
         },
       },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "CREATE",
+      entity: "user",
+      entityId: user.id,
+      summary: `Criou usuário ${user.name} (${user.email}) com perfil ${user.role.name}.`,
+      details: { targetEmail: user.email, roleName: user.role.name, active: user.active },
+      request,
     });
 
     return NextResponse.json(

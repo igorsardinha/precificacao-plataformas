@@ -17,7 +17,8 @@ export type PermissionModule =
   | "Condições Comerciais"
   | "Usuários"
   | "Perfis"
-  | "Configurações";
+  | "Configurações"
+  | "Auditoria";
 
 export const PERMISSION_CATALOG = [
   {
@@ -257,6 +258,13 @@ export const PERMISSION_CATALOG = [
     module: "Configurações",
     description:
       "Alterar nome da empresa, logomarca e paleta de cores do sistema.",
+  },
+  {
+    code: "audit:view",
+    name: "Visualizar Auditoria e Manutenção",
+    module: "Auditoria",
+    description:
+      "Consultar registros de auditoria e executar limpeza de sessões expiradas.",
   },
 ] as const;
 

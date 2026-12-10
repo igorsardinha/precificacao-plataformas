@@ -41,9 +41,10 @@ model User {
   id            String         @id @default(cuid())
   name          String
   email         String         @unique
-  passwordHash  String
-  active        Boolean        @default(true)
-  roleId        String
+  passwordHash        String
+  active              Boolean        @default(true)
+  usesDefaultPassword Boolean        @default(false)
+  roleId              String
   role          Role           @relation(fields: [roleId], references: [id])
   sessions      Session[]
   pricingTables PricingTable[]
@@ -283,4 +284,35 @@ model CompanySettings {
   loginBgFrom      String   @default("#0f172a")
   loginBgTo        String   @default("#1e1b4b")
   updatedAt        DateTime @updatedAt
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    String?
+  userName  String
+  userEmail String?
+  action    String
+  entity    String
+  entityId  String?
+  summary   String
+  details   Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entity, createdAt])
+  @@index([action, createdAt])
+  @@index([userId, createdAt])
+}
+
+model LoginAttempt {
+  id           Int       @id @default(autoincrement())
+  key          String    @unique
+  attempts     Int       @default(0)
+  windowStart  DateTime  @default(now())
+  blockedUntil DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  @@index([blockedUntil])
+  @@index([updatedAt])
 }

@@ -1,15 +1,23 @@
 "use client";
 
 import {
+  AlertCircle,
+  AlertTriangle,
   BadgePercent,
   BarChart3,
+  Bell,
   Calculator,
+  CheckCircle2,
   ChevronDown,
+  Info,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
   Package,
   Palette,
+  RefreshCw,
+  ScrollText,
   ShieldCheck,
   Store,
   Table2,
@@ -19,9 +27,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AuthUser } from "@/lib/auth";
 import type { BrandingSettingsDTO } from "@/lib/branding";
+import type { HeaderNotificationItem } from "@/lib/notifications";
 import { hasPermission, type PermissionCode } from "@/lib/permissions";
 
 interface NavItem {
@@ -39,7 +48,8 @@ interface NavItem {
     | "platforms"
     | "users"
     | "roles"
-    | "settings";
+    | "settings"
+    | "audit";
 }
 
 interface NavGroup {
@@ -137,6 +147,12 @@ const NAV_GROUPS: NavGroup[] = [
         permissions: ["settings:view"],
         icon: "settings",
       },
+      {
+        href: "/auditoria",
+        label: "Auditoria",
+        permissions: ["audit:view"],
+        icon: "audit",
+      },
     ],
   },
 ];
@@ -165,16 +181,20 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
       return <ShieldCheck className="h-4 w-4" aria-hidden="true" />;
     case "settings":
       return <Palette className="h-4 w-4" aria-hidden="true" />;
+    case "audit":
+      return <ScrollText className="h-4 w-4" aria-hidden="true" />;
   }
 }
 
 export function AppShell({
   user,
   branding,
+  initialNotifications = [],
   children,
 }: {
   user: AuthUser;
   branding: BrandingSettingsDTO;
+  initialNotifications?: HeaderNotificationItem[];
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -184,6 +204,59 @@ export function AppShell({
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
   >({});
+  const [notificationOverride, setNotificationOverride] = useState<{
+    base: HeaderNotificationItem[];
+    items: HeaderNotificationItem[];
+  } | null>(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [refreshingNotifications, setRefreshingNotifications] = useState(false);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+
+  const notifications =
+    notificationOverride && notificationOverride.base === initialNotifications
+      ? notificationOverride.items
+      : initialNotifications;
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setNotificationsOpen(false);
+      }
+    };
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        notificationsRef.current &&
+        !notificationsRef.current.contains(event.target as Node)
+      ) {
+        setNotificationsOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [notificationsOpen]);
+
+  async function refreshNotifications() {
+    setRefreshingNotifications(true);
+    try {
+      const response = await fetch("/api/notifications");
+      if (response.ok) {
+        const payload = await response.json();
+        setNotificationOverride({
+          base: initialNotifications,
+          items: payload.notifications ?? [],
+        });
+      }
+    } finally {
+      setRefreshingNotifications(false);
+    }
+  }
 
   function toggleGroup(groupId: string) {
     setCollapsedGroups((prev) => ({
@@ -322,18 +395,34 @@ export function AppShell({
       </nav>
 
       <div className="border-t border-white/10 p-4">
-        <div className="rounded-xl bg-white/10 px-3.5 py-3">
+        <Link
+          href="/perfil"
+          onClick={() => setMobileMenuOpen(false)}
+          className="block rounded-xl bg-white/10 px-3.5 py-3 transition hover:bg-white/15"
+        >
           <p className="truncate text-sm font-semibold">{user.name}</p>
           <p className="truncate text-xs opacity-70">{user.email}</p>
-          <span
-            className="mt-2 inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium text-white"
-            style={{ backgroundColor: branding.primaryColor }}
-          >
-            {user.role.name}
-          </span>
-        </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span
+              className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium text-white"
+              style={{ backgroundColor: branding.primaryColor }}
+            >
+              {user.role.name}
+            </span>
+            {user.usesDefaultPassword ? (
+              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                <KeyRound className="h-3 w-3" aria-hidden="true" />
+                Trocar senha
+              </span>
+            ) : null}
+          </div>
+        </Link>
       </div>
     </div>
+  );
+
+  const hasCriticalNotification = notifications.some(
+    (item) => item.severity === "critical"
   );
 
   return (
@@ -371,11 +460,122 @@ export function AppShell({
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="hidden text-right sm:block">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div ref={notificationsRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen((prev) => !prev)}
+                aria-expanded={notificationsOpen}
+                aria-label={
+                  notifications.length > 0
+                    ? `Notificações (${notifications.length} alerta(s))`
+                    : "Notificações"
+                }
+                className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Bell className="h-4 w-4" aria-hidden="true" />
+                {notifications.length > 0 ? (
+                  <span
+                    className={`absolute -top-1 -right-1 inline-flex min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ${
+                      hasCriticalNotification ? "bg-rose-600" : "bg-amber-500"
+                    }`}
+                  >
+                    {notifications.length}
+                  </span>
+                ) : null}
+              </button>
+
+              {notificationsOpen ? (
+                <div
+                  role="dialog"
+                  aria-label="Central de alertas"
+                  className="absolute right-0 z-50 mt-2 w-80 max-w-[90vw] rounded-2xl border border-slate-200 bg-white p-3 shadow-xl"
+                >
+                  <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Alertas do Sistema
+                    </span>
+                    <button
+                      type="button"
+                      onClick={refreshNotifications}
+                      disabled={refreshingNotifications}
+                      aria-label="Atualizar alertas"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${
+                          refreshingNotifications ? "animate-spin" : ""
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+
+                  {notifications.length === 0 ? (
+                    <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50 px-3 py-3 text-xs text-emerald-800">
+                      <CheckCircle2
+                        className="h-4 w-4 shrink-0 text-emerald-600"
+                        aria-hidden="true"
+                      />
+                      <span>Tudo em ordem! Nenhum alerta pendente.</span>
+                    </div>
+                  ) : (
+                    <ul className="max-h-80 space-y-1.5 overflow-y-auto">
+                      {notifications.map((item) => (
+                        <li key={item.id}>
+                          <Link
+                            href={item.href}
+                            onClick={() => setNotificationsOpen(false)}
+                            className="flex items-start gap-2.5 rounded-xl border border-slate-100 p-2.5 transition hover:border-slate-200 hover:bg-slate-50"
+                          >
+                            {item.severity === "critical" ? (
+                              <AlertTriangle
+                                className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
+                                aria-hidden="true"
+                              />
+                            ) : item.severity === "warning" ? (
+                              <AlertCircle
+                                className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Info
+                                className="mt-0.5 h-4 w-4 shrink-0 text-sky-600"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-900">
+                                {item.title}
+                              </p>
+                              <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                                {item.description}
+                              </p>
+                            </div>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            <Link
+              href="/perfil"
+              title="Meu Perfil e Senha"
+              className="hidden rounded-lg px-2 py-1 text-right transition hover:bg-slate-100 sm:block"
+            >
               <p className="text-sm font-medium text-slate-900">{user.name}</p>
               <p className="text-xs text-slate-500">{user.role.name}</p>
-            </div>
+            </Link>
+            <Link
+              href="/perfil"
+              aria-label="Meu Perfil e Senha"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 sm:hidden"
+            >
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+            </Link>
             <button
               type="button"
               onClick={handleLogout}

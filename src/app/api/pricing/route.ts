@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { syncProductPlatformPricesBatch } from "@/lib/db-batch";
 import { prisma } from "@/lib/prisma";
@@ -85,6 +86,18 @@ export async function POST(request: Request) {
     const saved = await prisma.productPlatformPrice.findMany({
       where: { platformId: data.platformId },
       orderBy: { productId: "asc" },
+    });
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "UPDATE",
+      entity: "pricing",
+      entityId: data.platformId,
+      summary: `Salvou preços de ${data.items.length} produto(s) na calculadora (plataforma #${data.platformId}).`,
+      details: { platformId: data.platformId, shippingTableId, itemCount: data.items.length },
+      request,
     });
 
     return NextResponse.json({

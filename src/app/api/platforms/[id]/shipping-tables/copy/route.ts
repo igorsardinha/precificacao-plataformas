@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeShippingTable } from "@/lib/serializers";
@@ -117,6 +118,18 @@ export async function POST(request: Request, context: RouteContext) {
       },
       { timeout: 30000 }
     );
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "CREATE",
+      entity: "shipping_table",
+      entityId: created.id,
+      summary: `Copiou tabela de frete "${created.name}" (${created.rules.length} faixas).`,
+      details: { targetPlatformId, rulesCount: created.rules.length },
+      request,
+    });
 
     return NextResponse.json(
       { table: serializeShippingTable(created) },
