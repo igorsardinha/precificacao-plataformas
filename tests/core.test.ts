@@ -1,0 +1,1765 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { hashPassword, verifyPassword } from "../src/lib/password";
+import {
+  ALL_PERMISSION_CODES,
+  hasAnyPermission,
+  hasPermission,
+} from "../src/lib/permissions";
+import {
+  calculateVolumetricWeight,
+  companyBrandingSchema,
+  platformSchema,
+  pricingCategoryCreateSchema,
+  pricingCategoryUpdateSchema,
+  pricingTableSaveSchema,
+  productSchema,
+  roleSchema,
+  shippingRuleSchema,
+  shippingTableCopySchema,
+  shippingTableCreateSchema,
+  slugify,
+  specialNegotiationCreateSchema,
+  userCreateSchema,
+} from "../src/lib/validators";
+import { buildMercadoLivreSeedTables } from "../src/lib/mercadolivre-shipping-data";
+import {
+  buildNegotiationTemplateXlsx,
+  parseCurrencyValue,
+  parseNegotiationSpreadsheet,
+} from "../src/lib/negotiation-import";
+import {
+  buildProductTemplateXlsx,
+  parseProductSpreadsheet,
+} from "../src/lib/product-import";
+import {
+  findShippingCost,
+  resolvePlatformShippingCost,
+} from "../src/lib/shipping";
+import { calculateKitTotals, suggestKitSku } from "../src/lib/kits";
+import { resolveProductCost } from "../src/lib/product-cost";
+import { calculatePricingRow, suggestSalePriceForMargin } from "../src/lib/pricing";
+import { buildManagerReport } from "../src/lib/manager-reports";
+import { chunkArray } from "../src/lib/db-batch";
+import {
+  DEFAULT_BRANDING,
+  buildBrandingCssVarMap,
+  buildBrandingCssVariables,
+  buildPrimaryScale,
+} from "../src/lib/branding";
+import { formatDatePtBr, formatDateTimePtBr } from "../src/lib/date-format";
+import { isSessionCookieSecure } from "../src/lib/cookie-config";
+
+describe("Segurança de senha (scrypt)", () => {
+  it("gera hashes distintos com salt único e valida corretamente", () => {
+    const hashA = hashPassword("Admin@123");
+    const hashB = hashPassword("Admin@123");
+
+    assert.notEqual(hashA, hashB);
+    assert.equal(verifyPassword("Admin@123", hashA), true);
+    assert.equal(verifyPassword("Admin@123", hashB), true);
+    assert.equal(verifyPassword("SenhaErrada", hashA), false);
+    assert.equal(verifyPassword("Admin@123", "invalido"), false);
+  });
+});
+
+describe("Controle de permissões (RBAC)", () => {
+  it("verifica permissão única e lista de permissões", () => {
+    const perms = ["dashboard:view", "products:view", "products:create"];
+    assert.equal(hasPermission(perms, "products:view"), true);
+    assert.equal(hasPermission(perms, "products:delete"), false);
+    assert.equal(
+      hasAnyPermission(perms, ["roles:view", "products:create"]),
+      true
+    );
+    assert.equal(
+      hasAnyPermission(perms, ["users:delete", "roles:delete"]),
+      false
+    );
+    assert.equal(ALL_PERMISSION_CODES.length, 38);
+    assert.ok(ALL_PERMISSION_CODES.includes("reports:view"));
+    assert.ok(ALL_PERMISSION_CODES.includes("calculator:edit"));
+    assert.ok(ALL_PERMISSION_CODES.includes("pricing_tables:create"));
+    assert.ok(ALL_PERMISSION_CODES.includes("shipping:manage"));
+    assert.ok(ALL_PERMISSION_CODES.includes("negotiations:import"));
+    assert.ok(ALL_PERMISSION_CODES.includes("products:import"));
+    assert.ok(ALL_PERMISSION_CODES.includes("settings:edit"));
+  });
+});
+
+describe("Validadores de Produto e Cubagem", () => {
+  it("valida cadastro mínimo de produto com SKU, nome, peso e dimensões", () => {
+    const parsed = productSchema.parse({
+      sku: " SKU-100 ",
+      ean: " 7891000000018 ",
+      name: "Kit Organizador",
+      weight: "0.45",
+      width: 12,
+      length: 20,
+      height: 10,
+    });
+
+    assert.equal(parsed.sku, "SKU-100");
+    assert.equal(parsed.ean, "7891000000018");
+    assert.equal(parsed.name, "Kit Organizador");
+    assert.equal(parsed.weight, 0.45);
+    assert.equal(calculateVolumetricWeight(12, 20, 10), 0.4);
+
+    const parsedEmptyEan = productSchema.parse({
+      sku: "SKU-101",
+      ean: "   ",
+      name: "Produto Sem EAN",
+      weight: 0.5,
+      width: 10,
+      length: 10,
+      height: 5,
+    });
+    assert.equal(parsedEmptyEan.ean, null);
+
+    const invalidEan = productSchema.safeParse({
+      sku: "SKU-102",
+      ean: "789@INVALIDO",
+      name: "Produto EAN Inválido",
+      weight: 0.5,
+      width: 10,
+      length: 10,
+      height: 5,
+    });
+    assert.equal(invalidEan.success, false);
+
+    // Peso obrigatório, medidas opcionais
+    const withoutDimensions = productSchema.parse({
+      sku: "SKU-ONLY-WEIGHT",
+      name: "Produto Apenas com Peso",
+      weight: 0.75,
+      width: "",
+      length: null,
+    });
+    assert.equal(withoutDimensions.weight, 0.75);
+    assert.equal(withoutDimensions.width, null);
+    assert.equal(withoutDimensions.length, null);
+    assert.equal(withoutDimensions.height, undefined);
+    assert.equal(
+      calculateVolumetricWeight(
+        withoutDimensions.width,
+        withoutDimensions.length,
+        withoutDimensions.height
+      ),
+      0
+    );
+  });
+
+  it("rejeita SKU vazio ou dimensões menores/iguais a zero", () => {
+    assert.throws(() =>
+      productSchema.parse({
+        sku: "  ",
+        name: "Produto Teste",
+        weight: 1,
+        width: 10,
+        length: 10,
+        height: 10,
+      })
+    );
+
+    assert.throws(() =>
+      productSchema.parse({
+        sku: "SKU-1",
+        name: "Produto Teste",
+        weight: 0,
+        width: 10,
+        length: 10,
+        height: 10,
+      })
+    );
+
+    assert.throws(() =>
+      productSchema.parse({
+        sku: "SKU-1",
+        name: "Produto Teste",
+        weight: 1,
+        width: -5,
+        length: 10,
+        height: 10,
+      })
+    );
+  });
+});
+
+describe("Validadores de Plataformas, Usuários e Perfis", () => {
+  it("valida criação de N plataformas e normalização de slug", () => {
+    assert.equal(slugify("Mercado Livre Full"), "mercado-livre-full");
+
+    const parsed = platformSchema.parse({
+      name: "TikTok Shop",
+      commissionRate: 6.5,
+      fixedFee: 2.0,
+      color: "#0f172a",
+    });
+
+    assert.equal(parsed.name, "TikTok Shop");
+    assert.equal(parsed.commissionRate, 6.5);
+    assert.equal(parsed.fixedFee, 2.0);
+    assert.equal(parsed.active, true);
+  });
+
+  it("rejeita comissão acima de 100% ou taxa fixa negativa", () => {
+    assert.throws(() =>
+      platformSchema.parse({
+        name: "Shopee",
+        commissionRate: 120,
+        fixedFee: 4,
+      })
+    );
+
+    assert.throws(() =>
+      platformSchema.parse({
+        name: "Shopee",
+        commissionRate: 20,
+        fixedFee: -1,
+      })
+    );
+  });
+
+  it("valida criação de usuário e perfil", () => {
+    const user = userCreateSchema.parse({
+      name: "Operador",
+      email: "OP@Empresa.com",
+      password: "Password@123",
+      roleId: "role_1",
+    });
+    assert.equal(user.email, "op@empresa.com");
+
+    const role = roleSchema.parse({
+      name: "Analista Comercial",
+      permissionCodes: ["dashboard:view", "products:view"],
+    });
+    assert.equal(role.permissionCodes.length, 2);
+  });
+});
+
+describe("Tabelas de Frete Mercado Livre (ajuda/40538)", () => {
+  it("gera matriz padrão (240 regras) e frete grátis opcional (30 regras) com valores exatos", () => {
+    const tables = buildMercadoLivreSeedTables();
+    assert.equal(tables.length, 2);
+
+    const standard = tables[0];
+    const optionalFree = tables[1];
+
+    assert.equal(standard.slug, "produtos-novos-padrao");
+    assert.equal(standard.rules.length, 240);
+    assert.equal(standard.rules[0].cost, 5.65);
+    assert.equal(standard.rules[standard.rules.length - 1].cost, 262.85);
+
+    assert.equal(optionalFree.slug, "produtos-novos-frete-gratis-opcional");
+    assert.equal(optionalFree.rules.length, 30);
+    assert.equal(optionalFree.rules[0].cost, 12.95);
+    assert.equal(optionalFree.rules[optionalFree.rules.length - 1].cost, 167.05);
+  });
+
+  it("calcula frete respeitando fronteiras de peso, preço, cubagem e teto de 50% abaixo de R$ 19", () => {
+    const [standard] = buildMercadoLivreSeedTables();
+    const rulesWithIds = standard.rules.map((rule, index) => ({
+      id: index + 1,
+      ...rule,
+    }));
+    const meta = { capHalfPriceBelow: standard.capHalfPriceBelow };
+
+    // Produto R$ 10,00 e 0,25 kg: tabela é 5,65, mas teto de 50% limita a R$ 5,00
+    const capped = findShippingCost(meta, rulesWithIds, {
+      price: 10,
+      weightKg: 0.25,
+    });
+    assert.equal(capped.matched, true);
+    assert.equal(capped.baseCost, 5.65);
+    assert.equal(capped.finalCost, 5.0);
+    assert.equal(capped.cappedByHalfPrice, true);
+
+    // Fronteira R$ 18,99 e exatamente 0,3 kg -> 5,65 sem corte
+    const border1899 = findShippingCost(meta, rulesWithIds, {
+      price: 18.99,
+      weightKg: 0.3,
+    });
+    assert.equal(border1899.finalCost, 5.65);
+    assert.equal(border1899.cappedByHalfPrice, false);
+
+    // Fronteira R$ 19,00 e 0,301 kg (cai em 0,3 a 0,5 kg) -> 6,95
+    const border1900 = findShippingCost(meta, rulesWithIds, {
+      price: 19.0,
+      weightKg: 0.301,
+    });
+    assert.equal(border1900.finalCost, 6.95);
+
+    // Fronteira R$ 79,00 e 0,3 kg -> 12,95
+    const border79 = findShippingCost(meta, rulesWithIds, {
+      price: 79.0,
+      weightKg: 0.3,
+    });
+    assert.equal(border79.finalCost, 12.95);
+
+    // A partir de R$ 200 e peso > 150 kg -> 262,85
+    const heavy = findShippingCost(meta, rulesWithIds, {
+      price: 250.0,
+      weightKg: 150.5,
+    });
+    assert.equal(heavy.finalCost, 262.85);
+
+    // Cubagem maior que peso real: 30x30x30 / 6000 = 4,5 kg (cai em 4 a 5 kg)
+    // Preço R$ 200 -> 32,45
+    const volumetric = findShippingCost(meta, rulesWithIds, {
+      price: 200,
+      weightKg: 0.2,
+      widthCm: 30,
+      lengthCm: 30,
+      heightCm: 30,
+    });
+    assert.equal(volumetric.volumetricWeightKg, 4.5);
+    assert.equal(volumetric.consideredWeightKg, 4.5);
+    assert.equal(volumetric.finalCost, 32.45);
+  });
+
+  it("valida schemas de tabela de frete e faixa de custo", () => {
+    const table = shippingTableCreateSchema.parse({
+      name: "Tabela Especial",
+      shippingType: "padrao",
+      capHalfPriceBelow: "19",
+    });
+    assert.equal(table.capHalfPriceBelow, 19);
+
+    const rule = shippingRuleSchema.parse({
+      weightMinKg: 0,
+      weightMaxKg: "",
+      priceMin: 200,
+      priceMax: null,
+      cost: 262.85,
+    });
+    assert.equal(rule.weightMaxKg, null);
+    assert.equal(rule.priceMax, null);
+    assert.equal(rule.cost, 262.85);
+
+    assert.throws(() =>
+      shippingRuleSchema.parse({
+        weightMinKg: 5,
+        weightMaxKg: 3,
+        priceMin: 0,
+        priceMax: 18.99,
+        cost: 6.65,
+      })
+    );
+  });
+});
+
+describe("Negociações Especiais e Importação de Planilha", () => {
+  it("interpreta valores monetários em formatos BR e internacional", () => {
+    assert.equal(parseCurrencyValue("R$ 1.250,50"), 1250.5);
+    assert.equal(parseCurrencyValue("29,90"), 29.9);
+    assert.equal(parseCurrencyValue("15.5"), 15.5);
+    assert.equal(parseCurrencyValue(42.3), 42.3);
+    assert.equal(parseCurrencyValue(0), null);
+    assert.equal(parseCurrencyValue("-10,00"), null);
+    assert.equal(parseCurrencyValue("abc"), null);
+  });
+
+  it("faz parsing de planilha CSV com BOM e ponto-e-vírgula", async () => {
+    const csv =
+      "\uFEFFSKU;Preço de Compra;Fornecedor;Observações\r\n" +
+      "SKU-001;\"R$ 24,90\";Fornecedor Alfa;Lote especial\r\n" +
+      "SKU-002;0;Fornecedor Beta;Inválido\r\n";
+
+    const rows = await parseNegotiationSpreadsheet(
+      Buffer.from(csv, "utf-8"),
+      "negociacoes.csv"
+    );
+
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].sku, "SKU-001");
+    assert.equal(rows[0].purchasePrice, 24.9);
+    assert.equal(rows[0].supplier, "Fornecedor Alfa");
+    assert.equal(rows[0].notes, "Lote especial");
+    assert.equal(rows[0].parseError, null);
+
+    assert.equal(rows[1].sku, "SKU-002");
+    assert.equal(rows[1].purchasePrice, null);
+    assert.ok(rows[1].parseError);
+  });
+
+  it("faz round-trip completo de geração e leitura de planilha .xlsx", async () => {
+    const xlsxBuffer = await buildNegotiationTemplateXlsx([
+      {
+        sku: "SKU-001",
+        purchasePrice: 19.75,
+        supplier: "Distribuidora X",
+        notes: "Promoção Q4",
+      },
+      {
+        sku: "SKU-002",
+        purchasePrice: 33.4,
+        supplier: "Distribuidora Y",
+      },
+    ]);
+
+    const rows = await parseNegotiationSpreadsheet(
+      xlsxBuffer,
+      "modelo-negociacoes.xlsx"
+    );
+
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].sku, "SKU-001");
+    assert.equal(rows[0].purchasePrice, 19.75);
+    assert.equal(rows[0].supplier, "Distribuidora X");
+    assert.equal(rows[0].notes, "Promoção Q4");
+    assert.equal(rows[0].parseError, null);
+
+    assert.equal(rows[1].sku, "SKU-002");
+    assert.equal(rows[1].purchasePrice, 33.4);
+  });
+
+  it("valida schema de cadastro direto de negociação especial", () => {
+    const parsed = specialNegotiationCreateSchema.parse({
+      productId: 1,
+      purchasePrice: "22.50",
+      supplier: "Fornecedor Teste",
+      validFrom: "2026-12-01",
+      validUntil: "2026-12-31",
+    });
+    assert.equal(parsed.productId, 1);
+    assert.equal(parsed.purchasePrice, 22.5);
+    assert.equal(parsed.deactivatePrevious, true);
+
+    assert.throws(() =>
+      specialNegotiationCreateSchema.parse({
+        productId: 1,
+        purchasePrice: 0,
+      })
+    );
+
+    assert.throws(() =>
+      specialNegotiationCreateSchema.parse({
+        productId: 1,
+        purchasePrice: 20,
+        validFrom: "2026-12-15",
+        validUntil: "2026-12-01",
+      })
+    );
+  });
+});
+
+describe("Produtos Kit e Composição de Novo SKU", () => {
+  it("sugere SKU de kit e calcula soma de peso e dimensões", () => {
+    assert.equal(
+      suggestKitSku([{ sku: "SKU-001", quantity: 3 }]),
+      "KIT-SKU-001-X3"
+    );
+    assert.equal(
+      suggestKitSku([
+        { sku: "SKU-001", quantity: 2 },
+        { sku: "SKU-002", quantity: 1 },
+      ]),
+      "KIT-2XSKU-001-SKU-002"
+    );
+
+    const totals = calculateKitTotals([
+      { weight: 0.18, width: 10, length: 12, height: 4.5, quantity: 2 },
+      { weight: 0.42, width: 14, length: 18, height: 6, quantity: 1 },
+    ]);
+
+    assert.equal(totals.totalUnits, 3);
+    assert.equal(totals.weight, 0.78);
+    assert.equal(totals.width, 14);
+    assert.equal(totals.length, 18);
+    assert.equal(totals.height, 15);
+  });
+
+  it("valida criação de kit com componentes únicos e rejeita kit vazio ou duplicado", () => {
+    const validKit = productSchema.parse({
+      sku: "KIT-DUO-01",
+      name: "Kit 2 Fones + 1 Suporte",
+      weight: 0.78,
+      width: 14,
+      length: 18,
+      height: 15,
+      isKit: true,
+      kitItems: [
+        { componentProductId: 1, quantity: 2 },
+        { componentProductId: 2, quantity: 1 },
+      ],
+    });
+
+    assert.equal(validKit.isKit, true);
+    assert.equal(validKit.kitItems.length, 2);
+
+    assert.throws(() =>
+      productSchema.parse({
+        sku: "KIT-VAZIO",
+        name: "Kit Sem Itens",
+        weight: 1,
+        width: 10,
+        length: 10,
+        height: 10,
+        isKit: true,
+        kitItems: [],
+      })
+    );
+
+    assert.throws(() =>
+      productSchema.parse({
+        sku: "KIT-DUP",
+        name: "Kit Duplicado",
+        weight: 1,
+        width: 10,
+        length: 10,
+        height: 10,
+        isKit: true,
+        kitItems: [
+          { componentProductId: 1, quantity: 1 },
+          { componentProductId: 1, quantity: 2 },
+        ],
+      })
+    );
+  });
+});
+
+describe("Preço de Custo e Aplicação de Negociação Especial", () => {
+  it("aplica negociação especial ativa vigente sobre o custo base", () => {
+    const refDate = new Date("2026-12-09T12:00:00.000Z");
+
+    // Sem negociação -> custo base
+    const base = resolveProductCost(
+      { costPrice: 35, isKit: false, specialNegotiations: [] },
+      refDate
+    );
+    assert.equal(base.costPrice, 35);
+    assert.equal(base.effectiveCostPrice, 35);
+    assert.equal(base.costSource, "base");
+
+    // Negociação ativa vigente -> sobrepõe custo base
+    const negotiated = resolveProductCost(
+      {
+        costPrice: 35,
+        isKit: false,
+        specialNegotiations: [
+          {
+            purchasePrice: 24.9,
+            active: true,
+            validFrom: new Date("2026-12-01T00:00:00.000Z"),
+            validUntil: new Date("2026-12-31T00:00:00.000Z"),
+          },
+        ],
+      },
+      refDate
+    );
+    assert.equal(negotiated.effectiveCostPrice, 24.9);
+    assert.equal(negotiated.activeNegotiationPrice, 24.9);
+    assert.equal(negotiated.costSource, "negotiation");
+
+    // Negociação expirada -> volta para custo base
+    const expired = resolveProductCost(
+      {
+        costPrice: 35,
+        isKit: false,
+        specialNegotiations: [
+          {
+            purchasePrice: 20.0,
+            active: true,
+            validFrom: null,
+            validUntil: new Date("2026-12-08T00:00:00.000Z"),
+          },
+        ],
+      },
+      refDate
+    );
+    assert.equal(expired.effectiveCostPrice, 35);
+    assert.equal(expired.costSource, "base");
+  });
+
+  it("aplica negociação direta no kit ou soma dos componentes negociados", () => {
+    const refDate = new Date("2026-12-09T12:00:00.000Z");
+
+    // Kit sem negociação direta, com componente negociado
+    const kitFromComp = resolveProductCost(
+      {
+        costPrice: 94.5,
+        isKit: true,
+        specialNegotiations: [],
+        kitItems: [
+          {
+            quantity: 2,
+            componentCostPrice: 35,
+            componentNegotiations: [
+              {
+                purchasePrice: 25,
+                active: true,
+                validFrom: null,
+                validUntil: null,
+              },
+            ],
+          },
+          {
+            quantity: 1,
+            componentCostPrice: 24.5,
+            componentNegotiations: [],
+          },
+        ],
+      },
+      refDate
+    );
+    assert.equal(kitFromComp.effectiveCostPrice, 74.5);
+    assert.equal(kitFromComp.costSource, "kit_components");
+
+    // Kit com negociação direta tem prioridade sobre os componentes
+    const kitDirect = resolveProductCost(
+      {
+        costPrice: 94.5,
+        isKit: true,
+        specialNegotiations: [
+          {
+            purchasePrice: 69.9,
+            active: true,
+            validFrom: null,
+            validUntil: null,
+          },
+        ],
+        kitItems: [
+          {
+            quantity: 2,
+            componentCostPrice: 35,
+            componentNegotiations: [
+              {
+                purchasePrice: 25,
+                active: true,
+                validFrom: null,
+                validUntil: null,
+              },
+            ],
+          },
+        ],
+      },
+      refDate
+    );
+    assert.equal(kitDirect.effectiveCostPrice, 69.9);
+    assert.equal(kitDirect.costSource, "negotiation");
+  });
+
+  it("valida costPrice em productSchema e soma costPrice em calculateKitTotals", () => {
+    const valid = productSchema.parse({
+      sku: "SKU-CUSTO",
+      name: "Produto com Custo",
+      costPrice: "42.75",
+      weight: 0.5,
+      width: 10,
+      length: 10,
+      height: 10,
+    });
+    assert.equal(valid.costPrice, 42.75);
+
+    assert.throws(() =>
+      productSchema.parse({
+        sku: "SKU-NEG",
+        name: "Produto Negativo",
+        costPrice: -1,
+        weight: 0.5,
+        width: 10,
+        length: 10,
+        height: 10,
+      })
+    );
+
+    const kitTotals = calculateKitTotals([
+      {
+        weight: 0.2,
+        width: 10,
+        length: 10,
+        height: 5,
+        costPrice: 25,
+        quantity: 2,
+      },
+      {
+        weight: 0.3,
+        width: 12,
+        length: 15,
+        height: 4,
+        costPrice: 15.5,
+        quantity: 1,
+      },
+    ]);
+    assert.equal(kitTotals.costPrice, 65.5);
+  });
+});
+
+describe("Calculadora de Precificação", () => {
+  it("calcula exatamente TAXA, L. BRUTO, LUCRO LÍQ. e % LUCRO", () => {
+    // Valor VENDA = 100, Custo = 35, Comissão = 16%, Taxa Fixa = 6, Frete = 14.95
+    // Taxa = 100 * 0.16 + 6 = 22.00
+    // L. BRUTO = 100 - 35 - 22 - 14.95 = 28.05
+    // Imposto s/ custo (10%) = 35 * 0.10 = 3.50
+    // LUCRO LÍQ. = 28.05 - 3.50 = 24.55
+    // % LUCRO = (24.55 / 100) * 100 = 24.55%
+    const row = calculatePricingRow({
+      costPrice: 35,
+      salePrice: 100,
+      commissionRate: 16,
+      fixedFee: 6,
+      freight: 14.95,
+    });
+
+    assert.equal(row.feeValue, 22);
+    assert.equal(row.freightValue, 14.95);
+    assert.equal(row.grossProfit, 28.05);
+    assert.equal(row.taxOnCostValue, 3.5);
+    assert.equal(row.netProfit, 24.55);
+    assert.equal(row.profitMarginPercent, 24.55);
+
+    // Preço zero retorna zeros sem divisão por zero
+    const zeroSale = calculatePricingRow({
+      costPrice: 35,
+      salePrice: 0,
+      commissionRate: 16,
+      fixedFee: 6,
+      freight: 14.95,
+    });
+    assert.equal(zeroSale.feeValue, 0);
+    assert.equal(zeroSale.freightValue, 0);
+    assert.equal(zeroSale.profitMarginPercent, 0);
+
+    // Prejuízo negativo preservado
+    const loss = calculatePricingRow({
+      costPrice: 50,
+      salePrice: 60,
+      commissionRate: 20,
+      fixedFee: 5,
+      freight: 10,
+    });
+    // Taxa = 17, L. Bruto = 60 - 50 - 17 - 10 = -17, Lucro Liq = -17 - 5 = -22
+    assert.equal(loss.grossProfit, -17);
+    assert.equal(loss.netProfit, -22);
+    assert.equal(loss.profitMarginPercent, -36.67);
+  });
+
+  it("sugere Valor VENDA para margem alvo com tabela real de frete do Mercado Livre", () => {
+    const [mlStandard] = buildMercadoLivreSeedTables();
+    const rulesWithIds = mlStandard.rules.map((rule, idx) => ({
+      id: idx + 1,
+      ...rule,
+    }));
+
+    const suggested = suggestSalePriceForMargin({
+      costPrice: 35,
+      targetMarginPercent: 20,
+      commissionRate: 16,
+      fixedFee: 0,
+      taxRateOnCost: 10,
+      shippingTable: {
+        meta: { capHalfPriceBelow: mlStandard.capHalfPriceBelow },
+        rules: rulesWithIds,
+        weightKg: 0.18,
+        widthCm: 10,
+        lengthCm: 12,
+        heightCm: 4.5,
+      },
+    });
+
+    assert.ok(suggested !== null && suggested > 70);
+
+    const lookup = findShippingCost(
+      { capHalfPriceBelow: mlStandard.capHalfPriceBelow },
+      rulesWithIds,
+      {
+        price: suggested!,
+        weightKg: 0.18,
+        widthCm: 10,
+        lengthCm: 12,
+        heightCm: 4.5,
+      }
+    );
+    const verified = calculatePricingRow({
+      costPrice: 35,
+      salePrice: suggested!,
+      commissionRate: 16,
+      fixedFee: 0,
+      freight: lookup.finalCost ?? 0,
+    });
+
+    assert.ok(Math.abs(verified.profitMarginPercent - 20) <= 0.05);
+  });
+
+  it("aplica regra de frete grátis obrigatório >= R$ 79 e piso R$ 12,95 quando opcional < R$ 79", () => {
+    const [mlStandard, mlOptional] = buildMercadoLivreSeedTables();
+    const standardBundle = {
+      meta: {
+        capHalfPriceBelow: mlStandard.capHalfPriceBelow,
+        minCost: mlStandard.minCost,
+        freeShippingMandatoryFrom: mlStandard.freeShippingMandatoryFrom,
+      },
+      rules: mlStandard.rules.map((r, i) => ({ id: i + 1, ...r })),
+    };
+    const optionalBundle = {
+      meta: {
+        capHalfPriceBelow: mlOptional.capHalfPriceBelow,
+        minCost: mlOptional.minCost,
+        freeShippingMandatoryFrom: mlOptional.freeShippingMandatoryFrom,
+      },
+      rules: mlOptional.rules.map((r, i) => ({ id: i + 1000, ...r })),
+    };
+
+    // 1. Produto >= R$ 79,00 -> frete grátis obrigatório (>= 12.95)
+    const mandatory79 = resolvePlatformShippingCost({
+      standardTable: standardBundle,
+      optionalFreeShippingTable: optionalBundle,
+      offerOptionalFreeShipping: false,
+      input: { price: 79, weightKg: 0.2 },
+    });
+    assert.equal(mandatory79.freeShippingStatus, "mandatory");
+    assert.equal(mandatory79.finalCost, 12.95);
+
+    const mandatory120 = resolvePlatformShippingCost({
+      standardTable: standardBundle,
+      optionalFreeShippingTable: optionalBundle,
+      offerOptionalFreeShipping: true,
+      input: { price: 120, weightKg: 0.2 },
+    });
+    assert.equal(mandatory120.freeShippingStatus, "mandatory");
+    assert.equal(mandatory120.finalCost, 16.95);
+
+    // 2. Produto R$ 10,00 SEM frete grátis opcional -> usa teto 50% (R$ 5,00)
+    const withoutOptional = resolvePlatformShippingCost({
+      standardTable: standardBundle,
+      optionalFreeShippingTable: optionalBundle,
+      offerOptionalFreeShipping: false,
+      input: { price: 10, weightKg: 0.2 },
+    });
+    assert.equal(withoutOptional.freeShippingStatus, "optional_disabled");
+    assert.equal(withoutOptional.finalCost, 5.0);
+    assert.equal(withoutOptional.cappedByHalfPrice, true);
+
+    // 3. Produto R$ 10,00 COM frete grátis opcional -> SEM teto 50% e piso R$ 12,95
+    const withOptional10 = resolvePlatformShippingCost({
+      standardTable: standardBundle,
+      optionalFreeShippingTable: optionalBundle,
+      offerOptionalFreeShipping: true,
+      input: { price: 10, weightKg: 0.2 },
+    });
+    assert.equal(withOptional10.freeShippingStatus, "optional_enabled");
+    assert.equal(withOptional10.finalCost, 12.95);
+    assert.equal(withOptional10.cappedByHalfPrice, false);
+
+    // 4. Produto pesado (2,5 kg) R$ 50,00 COM frete grátis opcional -> R$ 16,45
+    const heavyOptional = resolvePlatformShippingCost({
+      standardTable: standardBundle,
+      optionalFreeShippingTable: optionalBundle,
+      offerOptionalFreeShipping: true,
+      input: { price: 50, weightKg: 2.5 },
+    });
+    assert.equal(heavyOptional.freeShippingStatus, "optional_enabled");
+    assert.equal(heavyOptional.finalCost, 16.45);
+
+    // 5. Regra fictícia abaixo de minCost (R$ 8,00) é elevada ao piso R$ 12,95
+    const floored = findShippingCost(
+      {
+        capHalfPriceBelow: null,
+        minCost: 12.95,
+        freeShippingMandatoryFrom: 79,
+      },
+      [
+        {
+          id: 1,
+          weightMinKg: 0,
+          weightMaxKg: 0.3,
+          priceMin: 0,
+          priceMax: 78.99,
+          cost: 8.0,
+        },
+      ],
+      { price: 10, weightKg: 0.2 }
+    );
+    assert.equal(floored.finalCost, 12.95);
+    assert.equal(floored.flooredByMinCost, true);
+
+    // 6. suggestSalePriceForMargin converge com resolveFreight e frete grátis opcional
+    const suggested = suggestSalePriceForMargin({
+      costPrice: 15,
+      targetMarginPercent: 20,
+      commissionRate: 16,
+      fixedFee: 0,
+      taxRateOnCost: 10,
+      resolveFreight: (candidatePrice) => {
+        const res = resolvePlatformShippingCost({
+          standardTable: standardBundle,
+          optionalFreeShippingTable: optionalBundle,
+          offerOptionalFreeShipping: true,
+          input: { price: candidatePrice, weightKg: 0.2 },
+        });
+        return res.finalCost;
+      },
+    });
+    assert.ok(suggested !== null);
+    const verified = calculatePricingRow({
+      costPrice: 15,
+      salePrice: suggested!,
+      commissionRate: 16,
+      fixedFee: 0,
+      freight: 12.95,
+    });
+    assert.ok(Math.abs(verified.profitMarginPercent - 20) <= 0.05);
+  });
+
+  it("valida schema de tabela de precificação salva nomeada", () => {
+    const valid = pricingTableSaveSchema.safeParse({
+      name: "Campanha Mercado Livre — Dezembro",
+      description: "Simulação com margem alvo de 20%",
+      platformId: 1,
+      shippingTableId: 2,
+      tableTypeId: 1,
+      pricingTypeId: 2,
+      commissionRate: 16,
+      fixedFee: 6,
+      taxRateOnCost: 10,
+      defaultFreight: 0,
+      targetMargin: 20,
+      enableOtherAdditions: true,
+      otherAdditionsType: "percent",
+      defaultOtherAdditions: 2.5,
+      enableOtherDiscounts: true,
+      otherDiscountsType: "fixed",
+      defaultOtherDiscounts: 4,
+      syncPlatformPrices: true,
+      items: [
+        {
+          productId: 10,
+          salePrice: 89.9,
+          customFreight: null,
+          offerOptionalFreeShipping: true,
+          otherAdditions: 3,
+          otherDiscounts: 5,
+        },
+      ],
+    });
+    assert.equal(valid.success, true);
+
+    const shortName = pricingTableSaveSchema.safeParse({
+      name: "A",
+      platformId: 1,
+      commissionRate: 16,
+      fixedFee: 0,
+      taxRateOnCost: 10,
+      defaultFreight: 0,
+      targetMargin: 20,
+      items: [],
+    });
+    assert.equal(shortName.success, false);
+
+    const invalidCommission = pricingTableSaveSchema.safeParse({
+      name: "Tabela Inválida",
+      platformId: 1,
+      commissionRate: 105,
+      fixedFee: 0,
+      taxRateOnCost: 10,
+      defaultFreight: 0,
+      targetMargin: 20,
+      items: [],
+    });
+    assert.equal(invalidCommission.success, false);
+  });
+
+  it("valida schemas de Tipo de Tabela e Tipo de Precificação", () => {
+    const validTableType = pricingCategoryCreateSchema.safeParse({
+      kind: "table_type",
+      name: "Black Friday 2026",
+      active: true,
+    });
+    assert.equal(validTableType.success, true);
+
+    const validPricingType = pricingCategoryCreateSchema.safeParse({
+      kind: "pricing_type",
+      name: "Full Premium",
+    });
+    assert.equal(validPricingType.success, true);
+
+    const emptyName = pricingCategoryCreateSchema.safeParse({
+      kind: "table_type",
+      name: "A",
+    });
+    assert.equal(emptyName.success, false);
+
+    const validRename = pricingCategoryUpdateSchema.safeParse({
+      kind: "pricing_type",
+      name: "Clássico Atualizado",
+    });
+    assert.equal(validRename.success, true);
+
+    const emptyUpdate = pricingCategoryUpdateSchema.safeParse({
+      kind: "table_type",
+    });
+    assert.equal(emptyUpdate.success, false);
+  });
+
+  it("calcula e sugere preço com Outros Acréscimos e Outros Descontos (R$ e %)", () => {
+    // 1. Modo misto: Acréscimo 5% + Desconto fixo R$ 4,00
+    // Venda 100 - Custo 40 - Taxa 10 (10%) - Frete 10 - Acréscimo 5 (5%) - Desconto 4 = L. Bruto 31
+    // Imposto s/ custo 10% (4) -> Lucro Líq. 27 (27%)
+    const calc = calculatePricingRow({
+      costPrice: 40,
+      salePrice: 100,
+      commissionRate: 10,
+      fixedFee: 0,
+      freight: 10,
+      taxRateOnCost: 10,
+      otherAdditions: 5,
+      otherAdditionsType: "percent",
+      otherDiscounts: 4,
+      otherDiscountsType: "fixed",
+    });
+    assert.equal(calc.otherAdditionsValue, 5);
+    assert.equal(calc.otherDiscountsValue, 4);
+    assert.equal(calc.grossProfit, 31);
+    assert.equal(calc.netProfit, 27);
+    assert.equal(calc.profitMarginPercent, 27);
+
+    // 2. Sugestão de preço para 20% com Acréscimo R$ 3,00 + Desconto 2%
+    const suggested = suggestSalePriceForMargin({
+      costPrice: 40,
+      targetMarginPercent: 20,
+      commissionRate: 12,
+      fixedFee: 2,
+      taxRateOnCost: 10,
+      fallbackFreight: 10,
+      otherAdditions: 3,
+      otherAdditionsType: "fixed",
+      otherDiscounts: 2,
+      otherDiscountsType: "percent",
+    });
+    assert.ok(suggested !== null);
+    const verified = calculatePricingRow({
+      costPrice: 40,
+      salePrice: suggested!,
+      commissionRate: 12,
+      fixedFee: 2,
+      freight: 10,
+      taxRateOnCost: 10,
+      otherAdditions: 3,
+      otherAdditionsType: "fixed",
+      otherDiscounts: 2,
+      otherDiscountsType: "percent",
+    });
+    assert.ok(Math.abs(verified.profitMarginPercent - 20) <= 0.05);
+  });
+});
+
+describe("Importação de Produtos com EAN", () => {
+  it("faz parsing de planilha CSV BR com EAN-13, custo e dimensões", async () => {
+    const csv =
+      "\uFEFFSKU;EAN;Nome;Preco de Custo;Peso (kg);Largura (cm);Comprimento (cm);Altura (cm)\r\n" +
+      "SKU-IMP-1;7891000000018;Produto Importado A;42,90;0,350;12,5;18;8\r\n" +
+      "SKU-IMP-2;;Produto Sem EAN e Sem Medidas;19,50;0,200;;;\r\n";
+
+    const rows = await parseProductSpreadsheet(
+      Buffer.from(csv, "utf8"),
+      "produtos.csv"
+    );
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].sku, "SKU-IMP-1");
+    assert.equal(rows[0].ean, "7891000000018");
+    assert.equal(rows[0].costPrice, 42.9);
+    assert.equal(rows[0].weight, 0.35);
+    assert.equal(rows[0].width, 12.5);
+    assert.equal(rows[0].parseError, null);
+    assert.equal(rows[1].ean, null);
+    assert.equal(rows[1].weight, 0.2);
+    assert.equal(rows[1].width, null);
+    assert.equal(rows[1].length, null);
+    assert.equal(rows[1].height, null);
+    assert.equal(rows[1].parseError, null);
+  });
+
+  it("faz round-trip completo do modelo de produtos em .xlsx", async () => {
+    const buffer = await buildProductTemplateXlsx([
+      {
+        sku: "SKU-XLS-01",
+        ean: "7899876543210",
+        name: "Teclado Compacto",
+        costPrice: 89.9,
+        weight: 0.62,
+        width: 32,
+        length: 14,
+        height: 4,
+      },
+    ]);
+
+    const parsed = await parseProductSpreadsheet(buffer, "modelo-produtos.xlsx");
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].sku, "SKU-XLS-01");
+    assert.equal(parsed[0].ean, "7899876543210");
+    assert.equal(parsed[0].name, "Teclado Compacto");
+    assert.equal(parsed[0].costPrice, 89.9);
+    assert.equal(parsed[0].weight, 0.62);
+    assert.equal(parsed[0].parseError, null);
+  });
+});
+
+describe("Relatórios do Gestor e Indicadores do Dashboard", () => {
+  it("agrega margens por plataforma, avalia tabelas salvas, condições comerciais e alertas de auditoria", () => {
+    const now = new Date("2026-12-09T12:00:00Z");
+
+    const products = [
+      {
+        id: 1,
+        sku: "SKU-HEALTHY",
+        ean: "7891000000018",
+        name: "Produto Saudável",
+        weight: 0.4,
+        width: 10,
+        length: 12,
+        height: 5,
+        costPrice: 30,
+        effectiveCostPrice: 20,
+        costSource: "negotiation" as const,
+        isKit: false,
+        kitItems: [],
+        activeNegotiationPrice: 20,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: 2,
+        sku: "SKU-NEG",
+        ean: null,
+        name: "Kit Prejuízo",
+        weight: 0.8,
+        width: null,
+        length: null,
+        height: null,
+        costPrice: 50,
+        effectiveCostPrice: 50,
+        costSource: "kit_components" as const,
+        isKit: true,
+        kitItems: [],
+        activeNegotiationPrice: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: 3,
+        sku: "SKU-ZERO",
+        ean: "7891000000032",
+        name: "Produto Sem Preço e Custo Zero",
+        weight: 0.2,
+        width: null,
+        length: null,
+        height: null,
+        costPrice: 0,
+        effectiveCostPrice: 0,
+        costSource: "base" as const,
+        isKit: false,
+        kitItems: [],
+        activeNegotiationPrice: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ];
+
+    const platforms = [
+      {
+        id: 10,
+        name: "Mercado Livre",
+        slug: "mercado-livre",
+        color: "#eab308",
+        commissionRate: 12,
+        fixedFee: 6,
+        notes: null,
+        active: true,
+        shippingTableCount: 0,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        shippingTables: [],
+      },
+      {
+        id: 20,
+        name: "Shopee",
+        slug: "shopee",
+        color: "#f97316",
+        commissionRate: 14,
+        fixedFee: 4,
+        notes: null,
+        active: true,
+        shippingTableCount: 0,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        shippingTables: [],
+      },
+    ];
+
+    const savedPrices = [
+      {
+        id: 101,
+        productId: 1,
+        platformId: 10,
+        shippingTableId: null,
+        salePrice: 100,
+        customFreight: 15,
+        offerOptionalFreeShipping: false,
+        updatedAt: "2026-12-08T00:00:00.000Z",
+      },
+      {
+        id: 102,
+        productId: 2,
+        platformId: 10,
+        shippingTableId: null,
+        salePrice: 60,
+        customFreight: 12,
+        offerOptionalFreeShipping: false,
+        updatedAt: "2026-12-08T00:00:00.000Z",
+      },
+    ];
+
+    const pricingTables = [
+      {
+        id: 50,
+        name: "Campanha Natal ML",
+        description: null,
+        platformId: 10,
+        platform: {
+          id: 10,
+          name: "Mercado Livre",
+          slug: "mercado-livre",
+          color: "#eab308",
+        },
+        shippingTableId: null,
+        shippingTableName: null,
+        tableTypeId: 1,
+        tableTypeName: "Campanha",
+        pricingTypeId: 1,
+        pricingTypeName: "Clássico",
+        commissionRate: 12,
+        fixedFee: 6,
+        taxRateOnCost: 10,
+        defaultFreight: 10,
+        targetMargin: 20,
+        enableOtherAdditions: true,
+        otherAdditionsType: "percent" as const,
+        defaultOtherAdditions: 5,
+        enableOtherDiscounts: true,
+        otherDiscountsType: "fixed" as const,
+        defaultOtherDiscounts: 4,
+        createdByName: "Admin",
+        itemCount: 1,
+        items: [
+          {
+            id: 501,
+            productId: 1,
+            salePrice: 100,
+            customFreight: 10,
+            offerOptionalFreeShipping: false,
+            otherAdditions: null,
+            otherDiscounts: null,
+          },
+        ],
+        createdAt: "2026-12-08T00:00:00.000Z",
+        updatedAt: "2026-12-08T00:00:00.000Z",
+      },
+    ];
+
+    const negotiations = [
+      {
+        id: 301,
+        productId: 1,
+        product: {
+          id: 1,
+          sku: "SKU-HEALTHY",
+          ean: "7891000000018",
+          name: "Produto Saudável",
+          costPrice: 30,
+        },
+        purchasePrice: 20,
+        supplier: "Fornecedor Alfa",
+        notes: null,
+        validFrom: "2026-12-01",
+        validUntil: "2026-12-15",
+        active: true,
+        source: "manual",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: 302,
+        productId: 2,
+        product: {
+          id: 2,
+          sku: "SKU-NEG",
+          ean: null,
+          name: "Kit Prejuízo",
+          costPrice: 50,
+        },
+        purchasePrice: 40,
+        supplier: "Fornecedor Beta",
+        notes: null,
+        validFrom: "2026-11-01",
+        validUntil: "2026-11-30",
+        active: true,
+        source: "manual",
+        createdAt: "2026-11-01T00:00:00.000Z",
+        updatedAt: "2026-11-01T00:00:00.000Z",
+      },
+    ];
+
+    const report = buildManagerReport({
+      products,
+      platforms,
+      savedPrices,
+      pricingTables,
+      negotiations,
+      lowMarginThreshold: 15,
+      expiringDaysWindow: 15,
+      now,
+    });
+
+    // Cobertura e catálogo
+    assert.equal(report.summary.totalProducts, 3);
+    assert.equal(report.summary.simpleProductsCount, 2);
+    assert.equal(report.summary.kitsCount, 1);
+    assert.equal(report.summary.uniquePricedProductsCount, 2);
+    assert.equal(report.summary.pricingCoveragePercent, 66.67);
+    assert.equal(report.summary.productsZeroCostCount, 1);
+    assert.equal(report.summary.productsWithoutEanCount, 1);
+
+    // Linhas calculadas:
+    // Produto 1: 100 - 20 - (12 + 6) - 15 = 47 bruto; 47 - 2 = 45 líq -> 45%
+    // Produto 2: 60 - 50 - (7.2 + 6 = 13.2) - 12 = -15.2 bruto; -15.2 - 5 = -20.2 líq -> -33.67%
+    assert.equal(report.productRows.length, 2);
+    assert.equal(report.summary.negativeProfitCount, 1);
+    assert.equal(report.summary.healthyMarginCount, 1);
+    assert.equal(report.summary.averageNetMarginPercent, 5.66);
+
+    // Métricas por plataforma
+    const mlMetric = report.platformMetrics.find((m) => m.platformId === 10)!;
+    assert.equal(mlMetric.pricedCount, 2);
+    assert.equal(mlMetric.unpricedCount, 1);
+    assert.equal(mlMetric.negativeProfitCount, 1);
+
+    const shopeeMetric = report.platformMetrics.find((m) => m.platformId === 20)!;
+    assert.equal(shopeeMetric.pricedCount, 0);
+    assert.equal(shopeeMetric.unpricedCount, 3);
+
+    // Tabela criada: 100 - 20 - 18 - 10 - 5 (5%) - 4 = 43 bruto; 43 - 2 = 41 líq -> 41%
+    assert.equal(report.pricingTableMetrics.length, 1);
+    assert.equal(report.pricingTableMetrics[0].pricedItemCount, 1);
+    assert.equal(report.pricingTableMetrics[0].averageNetProfit, 41);
+    assert.equal(report.pricingTableMetrics[0].averageMarginPercent, 41);
+
+    // Condições comerciais: 301 vence em 6d (vence_em_breve), 302 expirada
+    assert.equal(report.summary.activeNegotiationsCount, 1);
+    assert.equal(report.summary.expiringNegotiationsCount, 1);
+    assert.equal(report.summary.expiredNegotiationsCount, 1);
+    assert.equal(report.summary.totalUnitSavings, 10);
+    assert.equal(report.summary.averageDiscountPercent, 33.33);
+    assert.equal(report.negotiationMetrics[0].status, "vence_em_breve");
+    assert.equal(report.negotiationMetrics[0].daysRemaining, 6);
+    assert.equal(report.negotiationMetrics[1].status, "expirada");
+
+    // Alertas gerados
+    const alertIds = new Set(report.alerts.map((a) => a.id));
+    assert.ok(alertIds.has("negative-profit"));
+    assert.ok(alertIds.has("zero-cost"));
+    assert.ok(alertIds.has("expiring-negotiations"));
+    assert.ok(alertIds.has("expired-negotiations"));
+    assert.ok(alertIds.has("unpriced-products"));
+    assert.ok(alertIds.has("missing-ean"));
+  });
+
+  it("valida cópia de tabela de frete e calcula frete reutilizado de outra plataforma no buildManagerReport", () => {
+    const validCopy = shippingTableCopySchema.parse({
+      sourceTableId: "12",
+      name: "Frete ML Reutilizado",
+    });
+    assert.equal(validCopy.sourceTableId, 12);
+    assert.equal(validCopy.name, "Frete ML Reutilizado");
+    assert.equal(validCopy.active, true);
+
+    assert.throws(() =>
+      shippingTableCopySchema.parse({
+        sourceTableId: 0,
+      })
+    );
+
+    const mlSeedTables = buildMercadoLivreSeedTables();
+    const mlStandardSeed = mlSeedTables[0];
+    const mlOptionalSeed = mlSeedTables[1];
+
+    const products = [
+      {
+        id: 1,
+        sku: "SKU-SHARED-FREIGHT",
+        ean: "7890000000011",
+        name: "Produto Leve",
+        weight: 0.25,
+        width: null,
+        length: null,
+        height: null,
+        costPrice: 15,
+        effectiveCostPrice: 15,
+        costSource: "base" as const,
+        isKit: false,
+        kitItems: [],
+        activeNegotiationPrice: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ];
+
+    const mlShippingTables = [
+      {
+        id: 1001,
+        platformId: 10,
+        name: mlStandardSeed.name,
+        slug: mlStandardSeed.slug,
+        description: mlStandardSeed.description,
+        reputationLevel: mlStandardSeed.reputationLevel,
+        shippingType: mlStandardSeed.shippingType,
+        capHalfPriceBelow: mlStandardSeed.capHalfPriceBelow,
+        minCost: mlStandardSeed.minCost,
+        freeShippingMandatoryFrom: mlStandardSeed.freeShippingMandatoryFrom,
+        active: true,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        rules: mlStandardSeed.rules.map((r, idx) => ({
+          id: idx + 1,
+          tableId: 1001,
+          ...r,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        })),
+      },
+      {
+        id: 1002,
+        platformId: 10,
+        name: mlOptionalSeed.name,
+        slug: mlOptionalSeed.slug,
+        description: mlOptionalSeed.description,
+        reputationLevel: mlOptionalSeed.reputationLevel,
+        shippingType: mlOptionalSeed.shippingType,
+        capHalfPriceBelow: mlOptionalSeed.capHalfPriceBelow,
+        minCost: mlOptionalSeed.minCost,
+        freeShippingMandatoryFrom: mlOptionalSeed.freeShippingMandatoryFrom,
+        active: true,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        rules: mlOptionalSeed.rules.map((r, idx) => ({
+          id: idx + 1000,
+          tableId: 1002,
+          ...r,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        })),
+      },
+    ];
+
+    const platforms = [
+      {
+        id: 10,
+        name: "Mercado Livre",
+        slug: "mercado-livre",
+        color: "#eab308",
+        commissionRate: 12,
+        fixedFee: 6,
+        notes: null,
+        active: true,
+        shippingTableCount: 2,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        shippingTables: mlShippingTables,
+      },
+      {
+        id: 20,
+        name: "Shopee",
+        slug: "shopee",
+        color: "#f97316",
+        commissionRate: 14,
+        fixedFee: 4,
+        notes: null,
+        active: true,
+        shippingTableCount: 0,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        shippingTables: [],
+      },
+    ];
+
+    // Preço na Shopee (platformId: 20) reutilizando tabela 1001 do Mercado Livre
+    // com frete grátis opcional (< R$ 79) => piso mínimo R$ 12,95
+    const savedPrices = [
+      {
+        id: 500,
+        productId: 1,
+        platformId: 20,
+        shippingTableId: 1001,
+        salePrice: 50,
+        customFreight: null,
+        offerOptionalFreeShipping: true,
+        updatedAt: "2026-12-08T00:00:00.000Z",
+      },
+    ];
+
+    const report = buildManagerReport({
+      products,
+      platforms,
+      savedPrices,
+      pricingTables: [],
+      negotiations: [],
+    });
+
+    assert.equal(report.productRows.length, 1);
+    assert.equal(report.productRows[0].platformId, 20);
+    assert.equal(report.productRows[0].freightValue, 12.95);
+    // Taxa = 50 * 0.14 + 4 = 11.00; Custo = 15; Frete = 12.95
+    // L. Bruto = 50 - 15 - 11 - 12.95 = 11.05; Imp 10% custo = 1.50; L. Líq = 9.55
+    assert.equal(report.productRows[0].feeValue, 11);
+    assert.equal(report.productRows[0].grossProfit, 11.05);
+    assert.equal(report.productRows[0].netProfit, 9.55);
+    assert.equal(report.productRows[0].profitMarginPercent, 19.1);
+  });
+});
+
+describe("Operações em Lote no Banco (db-batch)", () => {
+  it("divide arrays em chunks de tamanho exato para comandos em massa", () => {
+    assert.deepEqual(chunkArray([], 250), []);
+    assert.deepEqual(chunkArray([1, 2, 3, 4], 2), [
+      [1, 2],
+      [3, 4],
+    ]);
+    assert.deepEqual(chunkArray([1, 2, 3, 4, 5], 2), [
+      [1, 2],
+      [3, 4],
+      [5],
+    ]);
+    assert.deepEqual(chunkArray(["a", "b"], 0), [["a"], ["b"]]);
+  });
+});
+
+describe("Personalização da Empresa (Branding e Tema)", () => {
+  it("valida schema de identidade visual e rejeita cores ou imagens inválidas", () => {
+    const valid = companyBrandingSchema.parse({
+      companyName: "Minha Loja SA",
+      companySubtitle: "Operação Multicanal",
+      headerTitle: "Portal de Precificação",
+      logoDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",
+      primaryColor: "#2563EB",
+      sidebarBgColor: "#0c192c",
+      sidebarTextColor: "#f1f5f9",
+      accentColor: "#0ea5e9",
+      loginBgFrom: "#0c192c",
+      loginBgTo: "#1e3a8a",
+    });
+
+    assert.equal(valid.companyName, "Minha Loja SA");
+    assert.equal(valid.primaryColor, "#2563eb");
+
+    assert.throws(() =>
+      companyBrandingSchema.parse({
+        companyName: "Empresa Teste",
+        headerTitle: "Sistema",
+        primaryColor: "azul",
+        sidebarBgColor: "#0f172a",
+        sidebarTextColor: "#f1f5f9",
+        accentColor: "#10b981",
+        loginBgFrom: "#0f172a",
+        loginBgTo: "#1e1b4b",
+      })
+    );
+
+    assert.throws(() =>
+      companyBrandingSchema.parse({
+        companyName: "Empresa Teste",
+        headerTitle: "Sistema",
+        logoDataUrl: "https://example.com/logo.png",
+        primaryColor: "#4f46e5",
+        sidebarBgColor: "#0f172a",
+        sidebarTextColor: "#f1f5f9",
+        accentColor: "#10b981",
+        loginBgFrom: "#0f172a",
+        loginBgTo: "#1e1b4b",
+      })
+    );
+  });
+
+  it("gera escala completa de cores e variáveis CSS dinâmicas", () => {
+    const scale = buildPrimaryScale("#10b981");
+    assert.equal(scale["600"], "#10b981");
+    assert.match(scale["50"], /^#[0-9a-f]{6}$/);
+    assert.match(scale["950"], /^#[0-9a-f]{6}$/);
+
+    const css = buildBrandingCssVariables({
+      ...DEFAULT_BRANDING,
+      primaryColor: "#10b981",
+      sidebarBgColor: "#071f18",
+    });
+    assert.ok(css.includes("--brand-primary: #10b981;"));
+    assert.ok(css.includes("--color-indigo-600: #10b981;"));
+    assert.ok(css.includes("--brand-sidebar-bg: #071f18;"));
+  });
+
+  it("valida logomarca opcional de plataforma e propaga no buildManagerReport", () => {
+    const sampleLogo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
+    const parsedWithLogo = platformSchema.parse({
+      name: "Shopee Oficial",
+      color: "#ee4d2d",
+      logoDataUrl: sampleLogo,
+    });
+    assert.equal(parsedWithLogo.logoDataUrl, sampleLogo);
+
+    const parsedWithoutLogo = platformSchema.parse({
+      name: "TikTok Shop",
+      color: "#0f172a",
+    });
+    assert.equal(parsedWithoutLogo.logoDataUrl, null);
+
+    assert.throws(() =>
+      platformSchema.parse({
+        name: "Canal Inválido",
+        logoDataUrl: "https://cdn.example.com/logo.png",
+      })
+    );
+
+    const report = buildManagerReport({
+      products: [
+        {
+          id: 1,
+          sku: "SKU-LOGO-1",
+          ean: "7890000000011",
+          name: "Item Teste",
+          weight: 0.3,
+          width: null,
+          length: null,
+          height: null,
+          costPrice: 20,
+          effectiveCostPrice: 20,
+          costSource: "base",
+          isKit: false,
+          kitItems: [],
+          activeNegotiationPrice: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+      platforms: [
+        {
+          id: 10,
+          name: "Shopee Oficial",
+          slug: "shopee-oficial",
+          color: "#ee4d2d",
+          logoDataUrl: sampleLogo,
+          commissionRate: 15,
+          fixedFee: 4,
+          notes: null,
+          active: true,
+          shippingTableCount: 0,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          shippingTables: [],
+        },
+      ],
+      savedPrices: [
+        {
+          id: 1,
+          productId: 1,
+          platformId: 10,
+          shippingTableId: null,
+          salePrice: 80,
+          customFreight: 10,
+          offerOptionalFreeShipping: false,
+          updatedAt: "2026-12-08T00:00:00.000Z",
+        },
+      ],
+      pricingTables: [
+        {
+          id: 77,
+          name: "Tabela Shopee Logo",
+          description: null,
+          platformId: 10,
+          platform: {
+            id: 10,
+            name: "Shopee Oficial",
+            slug: "shopee-oficial",
+            color: "#ee4d2d",
+          },
+          shippingTableId: null,
+          shippingTableName: null,
+          tableTypeId: null,
+          tableTypeName: null,
+          pricingTypeId: null,
+          pricingTypeName: null,
+          commissionRate: 15,
+          fixedFee: 4,
+          taxRateOnCost: 10,
+          defaultFreight: 10,
+          targetMargin: 20,
+          enableOtherAdditions: false,
+          otherAdditionsType: "fixed",
+          defaultOtherAdditions: 0,
+          enableOtherDiscounts: false,
+          otherDiscountsType: "fixed",
+          defaultOtherDiscounts: 0,
+          createdByName: "Admin",
+          itemCount: 1,
+          items: [
+            {
+              id: 1,
+              productId: 1,
+              salePrice: 80,
+              customFreight: 10,
+              offerOptionalFreeShipping: false,
+              otherAdditions: null,
+              otherDiscounts: null,
+            },
+          ],
+          createdAt: "2026-12-08T00:00:00.000Z",
+          updatedAt: "2026-12-08T00:00:00.000Z",
+        },
+      ],
+      negotiations: [],
+    });
+
+    assert.equal(report.platformMetrics[0].platformLogoDataUrl, sampleLogo);
+    assert.equal(report.productRows[0].platformLogoDataUrl, sampleLogo);
+    assert.equal(report.pricingTableMetrics[0].platformLogoDataUrl, sampleLogo);
+  });
+});
+
+describe("Consistência de Hidratação SSR (CSS Vars e Datas Determinísticas)", () => {
+  it("gera mapa determinístico de variáveis CSS para o elemento raiz", () => {
+    const vars = buildBrandingCssVarMap(DEFAULT_BRANDING);
+    assert.equal(vars["--brand-primary"], "#4f46e5");
+    assert.equal(vars["--color-indigo-600"], "#4f46e5");
+    assert.ok(vars["--color-indigo-50"].startsWith("#"));
+  });
+
+  it("formata datas de forma determinística no fuso America/Sao_Paulo mesmo na virada UTC", () => {
+    // 2026-12-10T01:30:00.000Z corresponde a 09/12/2026 22:30:00 em America/Sao_Paulo (UTC-3)
+    const isoUtcAfterMidnight = "2026-12-10T01:30:00.000Z";
+    assert.equal(formatDatePtBr(isoUtcAfterMidnight), "09/12/2026");
+    assert.match(
+      formatDateTimePtBr(isoUtcAfterMidnight),
+      /^09\/12\/2026.*22:30:00$/
+    );
+    assert.equal(formatDatePtBr("invalid-date"), "");
+  });
+});
+
+describe("Configuração de Cookie de Sessão em Produção (HTTP/HTTPS)", () => {
+  it("respeita COOKIE_SECURE explícito e usa fallback baseado em NODE_ENV", () => {
+    assert.equal(
+      isSessionCookieSecure({ NODE_ENV: "production", COOKIE_SECURE: "false" }),
+      false
+    );
+    assert.equal(
+      isSessionCookieSecure({ NODE_ENV: "production", COOKIE_SECURE: "0" }),
+      false
+    );
+    assert.equal(
+      isSessionCookieSecure({ NODE_ENV: "development", COOKIE_SECURE: "true" }),
+      true
+    );
+    assert.equal(
+      isSessionCookieSecure({ NODE_ENV: "development", COOKIE_SECURE: "1" }),
+      true
+    );
+    assert.equal(isSessionCookieSecure({ NODE_ENV: "production" }), true);
+    assert.equal(isSessionCookieSecure({ NODE_ENV: "development" }), false);
+  });
+});

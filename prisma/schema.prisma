@@ -1,0 +1,286 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  name        String
+  module      String
+  description String?
+  roles       RolePermission[]
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  name        String           @unique
+  slug        String           @unique
+  description String?
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  permissions RolePermission[]
+  users       User[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id            String         @id @default(cuid())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  active        Boolean        @default(true)
+  roleId        String
+  role          Role           @relation(fields: [roleId], references: [id])
+  sessions      Session[]
+  pricingTables PricingTable[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([roleId])
+  @@index([active])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Product {
+  id                  Int                    @id @default(autoincrement())
+  sku                 String                 @unique
+  ean                 String?
+  name                String
+  weight              Decimal                @db.Decimal(10, 3)
+  width               Decimal?               @db.Decimal(10, 2)
+  length              Decimal?               @db.Decimal(10, 2)
+  height              Decimal?               @db.Decimal(10, 2)
+  costPrice           Decimal                @default(0) @db.Decimal(10, 2)
+  isKit               Boolean                @default(false)
+  kitItems            KitItem[]              @relation("KitParent")
+  includedInKits      KitItem[]              @relation("KitComponent")
+  specialNegotiations SpecialNegotiation[]
+  platformPrices      ProductPlatformPrice[]
+  pricingTableItems   PricingTableItem[]
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  @@index([ean])
+  @@index([isKit])
+  @@index([name])
+}
+
+model KitItem {
+  id                 Int      @id @default(autoincrement())
+  kitProductId       Int
+  kitProduct         Product  @relation("KitParent", fields: [kitProductId], references: [id], onDelete: Cascade)
+  componentProductId Int
+  componentProduct   Product  @relation("KitComponent", fields: [componentProductId], references: [id], onDelete: Restrict)
+  quantity           Int      @default(1)
+  createdAt          DateTime @default(now())
+
+  @@unique([kitProductId, componentProductId])
+  @@index([componentProductId])
+}
+
+model SpecialNegotiation {
+  id            Int       @id @default(autoincrement())
+  productId     Int
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  purchasePrice Decimal   @db.Decimal(10, 2)
+  supplier      String?
+  notes         String?
+  validFrom     DateTime?
+  validUntil    DateTime?
+  active        Boolean   @default(true)
+  source        String    @default("manual")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([productId, active])
+  @@index([active, updatedAt])
+}
+
+model Platform {
+  id             Int             @id @default(autoincrement())
+  name           String          @unique
+  slug           String          @unique
+  color          String          @default("#4f46e5")
+  logoDataUrl    String?         @db.Text
+  commissionRate Decimal         @default(0) @db.Decimal(5, 2)
+  fixedFee       Decimal         @default(0) @db.Decimal(10, 2)
+  notes          String?
+  active         Boolean                @default(true)
+  shippingTables ShippingTable[]
+  productPrices  ProductPlatformPrice[]
+  pricingTables  PricingTable[]
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([active, name])
+}
+
+model ShippingTable {
+  id                Int                @id @default(autoincrement())
+  platformId        Int
+  platform          Platform           @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  name              String
+  slug              String
+  description       String?
+  reputationLevel   String?
+  shippingType              String                 @default("padrao")
+  capHalfPriceBelow         Decimal?               @db.Decimal(10, 2)
+  minCost                   Decimal?               @db.Decimal(10, 2)
+  freeShippingMandatoryFrom Decimal?               @db.Decimal(10, 2)
+  active                    Boolean                @default(true)
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  rules             ShippingCostRule[]
+  productPrices     ProductPlatformPrice[]
+  pricingTables     PricingTable[]
+
+  @@unique([platformId, slug])
+  @@index([platformId])
+  @@index([platformId, active])
+}
+
+model ShippingCostRule {
+  id          Int           @id @default(autoincrement())
+  tableId     Int
+  table       ShippingTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  weightMinKg Decimal       @db.Decimal(10, 3)
+  weightMaxKg Decimal?      @db.Decimal(10, 3)
+  priceMin    Decimal       @db.Decimal(10, 2)
+  priceMax    Decimal?      @db.Decimal(10, 2)
+  cost        Decimal       @db.Decimal(10, 2)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([tableId, weightMinKg, priceMin])
+}
+
+model ProductPlatformPrice {
+  id              Int            @id @default(autoincrement())
+  productId       Int
+  product         Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  platformId      Int
+  platform        Platform       @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  shippingTableId Int?
+  shippingTable   ShippingTable? @relation(fields: [shippingTableId], references: [id], onDelete: SetNull)
+  salePrice                 Decimal        @db.Decimal(10, 2)
+  customFreight             Decimal?       @db.Decimal(10, 2)
+  offerOptionalFreeShipping Boolean        @default(false)
+  createdAt                 DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([productId, platformId])
+  @@index([platformId])
+  @@index([shippingTableId])
+}
+
+model PricingTableType {
+  id            Int            @id @default(autoincrement())
+  name          String         @unique
+  active        Boolean        @default(true)
+  pricingTables PricingTable[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model PricingType {
+  id            Int            @id @default(autoincrement())
+  name          String         @unique
+  active        Boolean        @default(true)
+  pricingTables PricingTable[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model PricingTable {
+  id              Int                @id @default(autoincrement())
+  name            String
+  description     String?
+  platformId      Int
+  platform        Platform           @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  shippingTableId Int?
+  shippingTable   ShippingTable?     @relation(fields: [shippingTableId], references: [id], onDelete: SetNull)
+  tableTypeId     Int?
+  tableType       PricingTableType?  @relation(fields: [tableTypeId], references: [id], onDelete: SetNull)
+  pricingTypeId   Int?
+  pricingType     PricingType?       @relation(fields: [pricingTypeId], references: [id], onDelete: SetNull)
+  commissionRate  Decimal            @default(0) @db.Decimal(5, 2)
+  fixedFee        Decimal            @default(0) @db.Decimal(10, 2)
+  taxRateOnCost   Decimal            @default(10) @db.Decimal(5, 2)
+  defaultFreight        Decimal            @default(0) @db.Decimal(10, 2)
+  targetMargin          Decimal            @default(20) @db.Decimal(6, 2)
+  enableOtherAdditions  Boolean            @default(false)
+  otherAdditionsType    String             @default("fixed")
+  defaultOtherAdditions Decimal            @default(0) @db.Decimal(10, 2)
+  enableOtherDiscounts  Boolean            @default(false)
+  otherDiscountsType    String             @default("fixed")
+  defaultOtherDiscounts Decimal            @default(0) @db.Decimal(10, 2)
+  createdById           String?
+  createdBy       User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  items           PricingTableItem[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([platformId])
+  @@index([shippingTableId])
+  @@index([tableTypeId])
+  @@index([pricingTypeId])
+  @@index([updatedAt])
+}
+
+model PricingTableItem {
+  id                        Int          @id @default(autoincrement())
+  pricingTableId            Int
+  pricingTable              PricingTable @relation(fields: [pricingTableId], references: [id], onDelete: Cascade)
+  productId                 Int
+  product                   Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  salePrice                 Decimal      @db.Decimal(10, 2)
+  customFreight             Decimal?     @db.Decimal(10, 2)
+  offerOptionalFreeShipping Boolean      @default(false)
+  otherAdditions            Decimal?     @db.Decimal(10, 2)
+  otherDiscounts            Decimal?     @db.Decimal(10, 2)
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
+
+  @@unique([pricingTableId, productId])
+  @@index([pricingTableId])
+}
+
+model CompanySettings {
+  id               Int      @id @default(1)
+  companyName      String   @default("PrecificaHub")
+  companySubtitle  String   @default("Plataformas & Catálogo")
+  headerTitle      String   @default("Sistema de Precificação de Plataformas")
+  logoDataUrl      String?  @db.Text
+  primaryColor     String   @default("#4f46e5")
+  sidebarBgColor   String   @default("#0f172a")
+  sidebarTextColor String   @default("#f1f5f9")
+  accentColor      String   @default("#10b981")
+  loginBgFrom      String   @default("#0f172a")
+  loginBgTo        String   @default("#1e1b4b")
+  updatedAt        DateTime @updatedAt
+}

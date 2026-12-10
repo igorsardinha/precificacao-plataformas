@@ -1,0 +1,2943 @@
+"use client";
+
+import {
+  Calculator,
+  CheckCircle2,
+  Download,
+  FolderOpen,
+  Layers,
+  ListChecks,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import Link from "next/link";
+import { useId, useMemo, useState, type FormEvent } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ModalDialog } from "@/components/ui/ModalDialog";
+import { SaveButton } from "@/components/ui/SaveButton";
+import { formatDatePtBr, formatDateTimePtBr } from "@/lib/date-format";
+import {
+  calculatePricingRow,
+  suggestSalePriceForMargin,
+  type AdjustmentMode,
+} from "@/lib/pricing";
+import type {
+  PlatformDTO,
+  PricingOptionDTO,
+  PricingTableDTO,
+  ProductDTO,
+  ProductPlatformPriceDTO,
+  ShippingTableDTO,
+} from "@/lib/serializers";
+import {
+  resolvePlatformShippingCost,
+  type FreeShippingStatus,
+} from "@/lib/shipping";
+import { calculateVolumetricWeight } from "@/lib/validators";
+
+export interface PlatformWithShippingDTO extends PlatformDTO {
+  shippingTables: ShippingTableDTO[];
+}
+
+interface PricingCalculatorClientProps {
+  products: ProductDTO[];
+  platforms: PlatformWithShippingDTO[];
+  initialSavedPrices: ProductPlatformPriceDTO[];
+  initialPricingTables: PricingTableDTO[];
+  initialTableTypes: PricingOptionDTO[];
+  initialPricingTypes: PricingOptionDTO[];
+  initialLoadedTable?: PricingTableDTO | null;
+  canSave: boolean;
+  canExport?: boolean;
+}
+
+function parseDecimal(raw: string): number {
+  const num = Number(raw.replace(",", ".").trim());
+  return Number.isFinite(num) ? num : 0;
+}
+
+function formatCurrency(value: number): string {
+  return value.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function priceKey(platformId: number, productId: number): string {
+  return `${platformId}:${productId}`;
+}
+
+export function PricingCalculatorClient({
+  products,
+  platforms,
+  initialSavedPrices,
+  initialPricingTables,
+  initialTableTypes,
+  initialPricingTypes,
+  initialLoadedTable = null,
+  canSave,
+  canExport = true,
+}: PricingCalculatorClientProps) {
+  const defaultPlatform =
+    platforms.find((p) => p.slug === "mercado-livre") ?? platforms[0] ?? null;
+
+  const matchedInitialTable =
+    initialLoadedTable &&
+    platforms.some((p) => p.id === initialLoadedTable.platformId)
+      ? initialLoadedTable
+      : null;
+
+  const startingPlatform = matchedInitialTable
+    ? (platforms.find((p) => p.id === matchedInitialTable.platformId) ??
+      defaultPlatform)
+    : defaultPlatform;
+
+  const startingShippingTableId = matchedInitialTable
+    ? matchedInitialTable.shippingTableId !== null &&
+      platforms.some((p) =>
+        p.shippingTables.some(
+          (st) => st.id === matchedInitialTable.shippingTableId
+        )
+      )
+      ? matchedInitialTable.shippingTableId
+      : null
+    : (startingPlatform?.shippingTables[0]?.id ?? null);
+
+  const [selectedPlatformId, setSelectedPlatformId] = useState<number>(
+    startingPlatform?.id ?? 0
+  );
+  const [selectedShippingTableId, setSelectedShippingTableId] = useState<
+    number | null
+  >(startingShippingTableId);
+
+  const [commissionRateInput, setCommissionRateInput] = useState<string>(
+    matchedInitialTable
+      ? String(matchedInitialTable.commissionRate)
+      : startingPlatform
+        ? String(startingPlatform.commissionRate)
+        : "0"
+  );
+  const [fixedFeeInput, setFixedFeeInput] = useState<string>(
+    matchedInitialTable
+      ? String(matchedInitialTable.fixedFee)
+      : startingPlatform
+        ? String(startingPlatform.fixedFee)
+        : "0"
+  );
+  const [taxRateOnCostInput, setTaxRateOnCostInput] = useState<string>(
+    matchedInitialTable ? String(matchedInitialTable.taxRateOnCost) : "10"
+  );
+  const [defaultFreightInput, setDefaultFreightInput] = useState<string>(
+    matchedInitialTable ? String(matchedInitialTable.defaultFreight) : "0"
+  );
+  const [targetMarginInput, setTargetMarginInput] = useState<string>(
+    matchedInitialTable ? String(matchedInitialTable.targetMargin) : "20"
+  );
+
+  // Outros acréscimos e outros descontos (ativáveis/inativáveis)
+  const [enableOtherAdditions, setEnableOtherAdditions] = useState<boolean>(
+    matchedInitialTable?.enableOtherAdditions ?? false
+  );
+  const [otherAdditionsType, setOtherAdditionsType] = useState<AdjustmentMode>(
+    matchedInitialTable?.otherAdditionsType ?? "fixed"
+  );
+  const [defaultOtherAdditionsInput, setDefaultOtherAdditionsInput] =
+    useState<string>(
+      matchedInitialTable
+        ? String(matchedInitialTable.defaultOtherAdditions)
+        : "0"
+    );
+
+  const [enableOtherDiscounts, setEnableOtherDiscounts] = useState<boolean>(
+    matchedInitialTable?.enableOtherDiscounts ?? false
+  );
+  const [otherDiscountsType, setOtherDiscountsType] = useState<AdjustmentMode>(
+    matchedInitialTable?.otherDiscountsType ?? "fixed"
+  );
+  const [defaultOtherDiscountsInput, setDefaultOtherDiscountsInput] =
+    useState<string>(
+      matchedInitialTable
+        ? String(matchedInitialTable.defaultOtherDiscounts)
+        : "0"
+    );
+
+  // Mapa editável por "platformId:productId"
+  const [salePriceInputs, setSalePriceInputs] = useState<
+    Record<string, string>
+  >(() => {
+    const map: Record<string, string> = {};
+    for (const saved of initialSavedPrices) {
+      if (
+        matchedInitialTable &&
+        saved.platformId === matchedInitialTable.platformId
+      ) {
+        continue;
+      }
+      map[priceKey(saved.platformId, saved.productId)] = String(
+        saved.salePrice
+      );
+    }
+    if (matchedInitialTable) {
+      for (const item of matchedInitialTable.items) {
+        if (item.salePrice > 0) {
+          map[priceKey(matchedInitialTable.platformId, item.productId)] =
+            String(item.salePrice);
+        }
+      }
+    }
+    return map;
+  });
+
+  const [customFreightInputs, setCustomFreightInputs] = useState<
+    Record<string, string>
+  >(() => {
+    const map: Record<string, string> = {};
+    for (const saved of initialSavedPrices) {
+      if (
+        matchedInitialTable &&
+        saved.platformId === matchedInitialTable.platformId
+      ) {
+        continue;
+      }
+      if (saved.customFreight !== null) {
+        map[priceKey(saved.platformId, saved.productId)] = String(
+          saved.customFreight
+        );
+      }
+    }
+    if (matchedInitialTable) {
+      for (const item of matchedInitialTable.items) {
+        if (item.customFreight !== null) {
+          map[priceKey(matchedInitialTable.platformId, item.productId)] =
+            String(item.customFreight);
+        }
+      }
+    }
+    return map;
+  });
+
+  const [optionalFreeShippingByKey, setOptionalFreeShippingByKey] = useState<
+    Record<string, boolean>
+  >(() => {
+    const map: Record<string, boolean> = {};
+    for (const saved of initialSavedPrices) {
+      if (
+        matchedInitialTable &&
+        saved.platformId === matchedInitialTable.platformId
+      ) {
+        continue;
+      }
+      if (saved.offerOptionalFreeShipping) {
+        map[priceKey(saved.platformId, saved.productId)] = true;
+      }
+    }
+    if (matchedInitialTable) {
+      for (const item of matchedInitialTable.items) {
+        if (item.offerOptionalFreeShipping) {
+          map[priceKey(matchedInitialTable.platformId, item.productId)] = true;
+        }
+      }
+    }
+    return map;
+  });
+
+  const [otherAdditionsByKey, setOtherAdditionsByKey] = useState<
+    Record<string, string>
+  >(() => {
+    const map: Record<string, string> = {};
+    if (matchedInitialTable) {
+      for (const item of matchedInitialTable.items) {
+        if (item.otherAdditions !== null) {
+          map[priceKey(matchedInitialTable.platformId, item.productId)] =
+            String(item.otherAdditions);
+        }
+      }
+    }
+    return map;
+  });
+
+  const [otherDiscountsByKey, setOtherDiscountsByKey] = useState<
+    Record<string, string>
+  >(() => {
+    const map: Record<string, string> = {};
+    if (matchedInitialTable) {
+      for (const item of matchedInitialTable.items) {
+        if (item.otherDiscounts !== null) {
+          map[priceKey(matchedInitialTable.platformId, item.productId)] =
+            String(item.otherDiscounts);
+        }
+      }
+    }
+    return map;
+  });
+
+  const [searchTerm, setSearchTerm] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | "simple" | "kit">("all");
+  const [includedProductIds, setIncludedProductIds] = useState<number[]>(() => {
+    const validIds = new Set(products.map((p) => p.id));
+    if (matchedInitialTable) {
+      return matchedInitialTable.items
+        .map((item) => item.productId)
+        .filter((id) => validIds.has(id));
+    }
+    return products.map((p) => p.id);
+  });
+  const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Modal Escolher Produtos em Massa
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<number[]>([]);
+  const [bulkSearchTerm, setBulkSearchTerm] = useState("");
+  const [bulkTypeFilter, setBulkTypeFilter] = useState<"all" | "simple" | "kit">(
+    "all"
+  );
+  const [bulkSelectionFilter, setBulkSelectionFilter] = useState<
+    "all" | "selected" | "unselected"
+  >("all");
+  const [bulkSkuText, setBulkSkuText] = useState("");
+  const [bulkSkuFeedback, setBulkSkuFeedback] = useState<string | null>(null);
+
+  const [savedTables, setSavedTables] =
+    useState<PricingTableDTO[]>(initialPricingTables);
+  const [activePricingTable, setActivePricingTable] =
+    useState<PricingTableDTO | null>(matchedInitialTable);
+
+  // Modal Salvar Tabela
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [saveMode, setSaveMode] = useState<"create" | "update">("create");
+  const [tableNameInput, setTableNameInput] = useState("");
+  const [tableDescriptionInput, setTableDescriptionInput] = useState("");
+  const [selectedTableTypeId, setSelectedTableTypeId] = useState<number | null>(
+    matchedInitialTable?.tableTypeId ?? null
+  );
+  const [selectedPricingTypeId, setSelectedPricingTypeId] = useState<
+    number | null
+  >(matchedInitialTable?.pricingTypeId ?? null);
+  const [syncPlatformPrices, setSyncPlatformPrices] = useState(true);
+  const [saveFormError, setSaveFormError] = useState<string | null>(null);
+
+  // Modal Recuperar Tabelas Salvas
+  const [loadModalOpen, setLoadModalOpen] = useState(false);
+  const [tableSearchTerm, setTableSearchTerm] = useState("");
+  const [tablePlatformFilter, setTablePlatformFilter] = useState<string>("all");
+  const [tableTypeFilter, setTableTypeFilter] = useState<string>("all");
+  const [pricingTypeFilter, setPricingTypeFilter] = useState<string>("all");
+  const [loadingTableId, setLoadingTableId] = useState<number | null>(null);
+  const [loadTableError, setLoadTableError] = useState<string | null>(null);
+  const [deleteTableTarget, setDeleteTableTarget] =
+    useState<PricingTableDTO | null>(null);
+  const [deletingTable, setDeletingTable] = useState(false);
+  const [deleteTableError, setDeleteTableError] = useState<string | null>(null);
+
+  const searchInputId = useId();
+  const saveModalTitleId = useId();
+  const loadModalTitleId = useId();
+  const bulkModalTitleId = useId();
+
+  const activePlatform = useMemo(
+    () =>
+      platforms.find((p) => p.id === selectedPlatformId) ??
+      platforms[0] ??
+      null,
+    [platforms, selectedPlatformId]
+  );
+
+  const allShippingTablesWithOwner = useMemo(
+    () =>
+      platforms.flatMap((platform) =>
+        platform.shippingTables.map((table) => ({
+          table,
+          ownerPlatform: platform,
+        }))
+      ),
+    [platforms]
+  );
+
+  const activeShippingEntry = useMemo(() => {
+    if (selectedShippingTableId === null) return null;
+    return (
+      allShippingTablesWithOwner.find(
+        (entry) => entry.table.id === selectedShippingTableId
+      ) ?? null
+    );
+  }, [allShippingTablesWithOwner, selectedShippingTableId]);
+
+  const activeShippingTable = activeShippingEntry?.table ?? null;
+  const activeShippingTableOwner =
+    activeShippingEntry?.ownerPlatform ?? activePlatform;
+
+  const isReusedShippingTable = Boolean(
+    activeShippingTable &&
+      activePlatform &&
+      activeShippingTable.platformId !== activePlatform.id
+  );
+
+  const optionalFreeShippingTable = useMemo(() => {
+    if (!activeShippingTableOwner) return null;
+    return (
+      activeShippingTableOwner.shippingTables.find(
+        (t) => t.shippingType === "frete_gratis_opcional"
+      ) ?? null
+    );
+  }, [activeShippingTableOwner]);
+
+  const effectiveStandardTable = useMemo(() => {
+    if (!activeShippingTable) return null;
+    if (activeShippingTable.shippingType === "frete_gratis_opcional") {
+      return (
+        activeShippingTableOwner?.shippingTables.find(
+          (t) => t.shippingType === "padrao"
+        ) ?? activeShippingTable
+      );
+    }
+    return activeShippingTable;
+  }, [activeShippingTable, activeShippingTableOwner]);
+
+  const mandatoryFreeShippingFrom =
+    effectiveStandardTable?.freeShippingMandatoryFrom ??
+    optionalFreeShippingTable?.freeShippingMandatoryFrom ??
+    null;
+
+  const optionalMinCost = optionalFreeShippingTable?.minCost ?? 12.95;
+
+  const commissionRate = Math.max(0, parseDecimal(commissionRateInput));
+  const fixedFee = Math.max(0, parseDecimal(fixedFeeInput));
+  const taxRateOnCost = Math.max(0, parseDecimal(taxRateOnCostInput));
+  const defaultFreight = Math.max(0, parseDecimal(defaultFreightInput));
+  const targetMargin = parseDecimal(targetMarginInput);
+  const defaultOtherAdditions = Math.max(
+    0,
+    parseDecimal(defaultOtherAdditionsInput)
+  );
+  const defaultOtherDiscounts = Math.max(
+    0,
+    parseDecimal(defaultOtherDiscountsInput)
+  );
+
+  function handleChangePlatform(nextPlatformId: number) {
+    const nextPlatform = platforms.find((p) => p.id === nextPlatformId);
+    setSelectedPlatformId(nextPlatformId);
+    setSelectedShippingTableId(nextPlatform?.shippingTables[0]?.id ?? null);
+    setCommissionRateInput(
+      nextPlatform ? String(nextPlatform.commissionRate) : "0"
+    );
+    setFixedFeeInput(nextPlatform ? String(nextPlatform.fixedFee) : "0");
+    setStatusMessage(null);
+    setErrorMessage(null);
+  }
+
+  const includedProductIdSet = useMemo(
+    () => new Set(includedProductIds),
+    [includedProductIds]
+  );
+
+  const availableProductsToAdd = useMemo(
+    () => products.filter((p) => !includedProductIdSet.has(p.id)),
+    [products, includedProductIdSet]
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return products.filter((p) => {
+      if (!includedProductIdSet.has(p.id)) return false;
+      if (typeFilter === "simple" && p.isKit) return false;
+      if (typeFilter === "kit" && !p.isKit) return false;
+      if (!q) return true;
+      return (
+        p.sku.toLowerCase().includes(q) ||
+        (p.ean ?? "").toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
+        String(p.id) === q
+      );
+    });
+  }, [products, includedProductIdSet, searchTerm, typeFilter]);
+
+  const bulkSelectedSet = useMemo(
+    () => new Set(bulkSelectedIds),
+    [bulkSelectedIds]
+  );
+
+  const bulkFilteredProducts = useMemo(() => {
+    const q = bulkSearchTerm.trim().toLowerCase();
+    return products.filter((p) => {
+      if (bulkTypeFilter === "simple" && p.isKit) return false;
+      if (bulkTypeFilter === "kit" && !p.isKit) return false;
+      const isSelected = bulkSelectedSet.has(p.id);
+      if (bulkSelectionFilter === "selected" && !isSelected) return false;
+      if (bulkSelectionFilter === "unselected" && isSelected) return false;
+      if (!q) return true;
+      return (
+        p.sku.toLowerCase().includes(q) ||
+        (p.ean ?? "").toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
+        String(p.id) === q
+      );
+    });
+  }, [
+    products,
+    bulkSearchTerm,
+    bulkTypeFilter,
+    bulkSelectionFilter,
+    bulkSelectedSet,
+  ]);
+
+  function handleRemoveProductFromTable(productId: number) {
+    setIncludedProductIds((prev) => prev.filter((id) => id !== productId));
+  }
+
+  function handleAddSingleProduct(productId: number) {
+    setIncludedProductIds((prev) =>
+      prev.includes(productId) ? prev : [...prev, productId]
+    );
+  }
+
+  function openBulkProductsModal() {
+    setBulkSelectedIds(includedProductIds);
+    setBulkSearchTerm("");
+    setBulkTypeFilter("all");
+    setBulkSelectionFilter("all");
+    setBulkSkuText("");
+    setBulkSkuFeedback(null);
+    setBulkModalOpen(true);
+  }
+
+  function toggleBulkProduct(productId: number) {
+    setBulkSelectedIds((prev) =>
+      prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId]
+    );
+  }
+
+  function handleBulkSelectFiltered(select: boolean) {
+    const filteredIds = bulkFilteredProducts.map((p) => p.id);
+    if (select) {
+      setBulkSelectedIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    } else {
+      const removeSet = new Set(filteredIds);
+      setBulkSelectedIds((prev) => prev.filter((id) => !removeSet.has(id)));
+    }
+  }
+
+  function handleBulkSelectAll(select: boolean) {
+    setBulkSelectedIds(select ? products.map((p) => p.id) : []);
+  }
+
+  function handleApplyBulkSkuList(mode: "add" | "replace") {
+    const rawTokens = bulkSkuText
+      .split(/[\n,;\t]+/)
+      .map((token) => token.trim())
+      .filter((token) => token.length > 0);
+
+    if (rawTokens.length === 0) {
+      setBulkSkuFeedback("Cole ao menos um SKU ou EAN para aplicar.");
+      return;
+    }
+
+    const codeToId = new Map<string, number>();
+    for (const p of products) {
+      codeToId.set(p.sku.trim().toLowerCase(), p.id);
+      if (p.ean) {
+        codeToId.set(p.ean.trim().toLowerCase(), p.id);
+      }
+    }
+
+    const matchedIds: number[] = [];
+    const notFoundCodes: string[] = [];
+
+    for (const token of rawTokens) {
+      const id = codeToId.get(token.toLowerCase());
+      if (id !== undefined) {
+        if (!matchedIds.includes(id)) {
+          matchedIds.push(id);
+        }
+      } else {
+        notFoundCodes.push(token);
+      }
+    }
+
+    if (mode === "replace") {
+      setBulkSelectedIds(matchedIds);
+    } else {
+      setBulkSelectedIds((prev) =>
+        Array.from(new Set([...prev, ...matchedIds]))
+      );
+    }
+
+    if (notFoundCodes.length > 0) {
+      setBulkSkuFeedback(
+        `${matchedIds.length} código(s) localizado(s); ${notFoundCodes.length} não encontrado(s): ${notFoundCodes.slice(0, 5).join(", ")}${notFoundCodes.length > 5 ? "..." : ""}`
+      );
+    } else {
+      setBulkSkuFeedback(
+        `${matchedIds.length} código(s) ${mode === "replace" ? "definido(s)" : "adicionado(s)"} na seleção.`
+      );
+    }
+  }
+
+  function handleConfirmBulkProducts() {
+    const selectedSet = new Set(bulkSelectedIds);
+    const orderedIds = products
+      .filter((p) => selectedSet.has(p.id))
+      .map((p) => p.id);
+    setIncludedProductIds(orderedIds);
+    setBulkModalOpen(false);
+    setStatusMessage(
+      `${orderedIds.length} produto(s) selecionado(s) na tabela atual.`
+    );
+  }
+
+  const calculatedRows = useMemo(() => {
+    if (!activePlatform) return [];
+
+    return filteredProducts.map((product) => {
+      const key = priceKey(activePlatform.id, product.id);
+      const rawSale = salePriceInputs[key] ?? "";
+      const salePrice = Math.max(0, parseDecimal(rawSale));
+      const rawCustomFreight = customFreightInputs[key];
+      const hasCustomFreight =
+        rawCustomFreight !== undefined && rawCustomFreight.trim() !== "";
+
+      const volumetricWeight = calculateVolumetricWeight(
+        product.width,
+        product.length,
+        product.height
+      );
+      const consideredWeight = Math.max(product.weight, volumetricWeight);
+
+      let freightValue = defaultFreight;
+      let freightHint: string | null = null;
+      let cappedByHalfPrice = false;
+      let flooredByMinCost = false;
+      let freeShippingStatus: FreeShippingStatus = "none";
+      const rowOfferOptional =
+        activeShippingTable?.shippingType === "frete_gratis_opcional"
+          ? true
+          : Boolean(optionalFreeShippingByKey[key]);
+
+      if (hasCustomFreight) {
+        freightValue = Math.max(0, parseDecimal(rawCustomFreight));
+        freightHint = "Frete manual";
+      } else if (activeShippingTable) {
+        const lookup = resolvePlatformShippingCost({
+          standardTable: effectiveStandardTable
+            ? {
+                meta: {
+                  capHalfPriceBelow: effectiveStandardTable.capHalfPriceBelow,
+                  minCost: effectiveStandardTable.minCost,
+                  freeShippingMandatoryFrom:
+                    effectiveStandardTable.freeShippingMandatoryFrom,
+                },
+                rules: effectiveStandardTable.rules,
+              }
+            : null,
+          optionalFreeShippingTable: optionalFreeShippingTable
+            ? {
+                meta: {
+                  capHalfPriceBelow:
+                    optionalFreeShippingTable.capHalfPriceBelow,
+                  minCost: optionalFreeShippingTable.minCost,
+                  freeShippingMandatoryFrom:
+                    optionalFreeShippingTable.freeShippingMandatoryFrom,
+                },
+                rules: optionalFreeShippingTable.rules,
+              }
+            : null,
+          offerOptionalFreeShipping: rowOfferOptional,
+          input: {
+            price: salePrice,
+            weightKg: product.weight,
+            widthCm: product.width,
+            lengthCm: product.length,
+            heightCm: product.height,
+          },
+        });
+
+        freeShippingStatus = lookup.freeShippingStatus;
+        if (lookup.matched && lookup.finalCost !== null) {
+          freightValue = lookup.finalCost;
+          freightHint = lookup.weightRangeLabel;
+          cappedByHalfPrice = lookup.cappedByHalfPrice;
+          flooredByMinCost = lookup.flooredByMinCost;
+        } else {
+          freightHint = "Fora da faixa (frete padrão)";
+        }
+      }
+
+      const rawOtherAddition = otherAdditionsByKey[key] ?? "";
+      const effectiveOtherAddition = enableOtherAdditions
+        ? rawOtherAddition.trim() !== ""
+          ? Math.max(0, parseDecimal(rawOtherAddition))
+          : defaultOtherAdditions
+        : 0;
+      const rawOtherDiscount = otherDiscountsByKey[key] ?? "";
+      const effectiveOtherDiscount = enableOtherDiscounts
+        ? rawOtherDiscount.trim() !== ""
+          ? Math.max(0, parseDecimal(rawOtherDiscount))
+          : defaultOtherDiscounts
+        : 0;
+
+      const calc = calculatePricingRow({
+        costPrice: product.effectiveCostPrice,
+        salePrice,
+        commissionRate,
+        fixedFee,
+        freight: freightValue,
+        taxRateOnCost,
+        otherAdditions: effectiveOtherAddition,
+        otherAdditionsType,
+        otherDiscounts: effectiveOtherDiscount,
+        otherDiscountsType,
+      });
+
+      return {
+        product,
+        key,
+        rawSale,
+        rawCustomFreight: rawCustomFreight ?? "",
+        rawOtherAddition,
+        rawOtherDiscount,
+        consideredWeight,
+        freightHint,
+        cappedByHalfPrice,
+        flooredByMinCost,
+        freeShippingStatus,
+        offerOptionalFreeShipping: rowOfferOptional,
+        ...calc,
+      };
+    });
+  }, [
+    activePlatform,
+    filteredProducts,
+    salePriceInputs,
+    customFreightInputs,
+    optionalFreeShippingByKey,
+    otherAdditionsByKey,
+    otherDiscountsByKey,
+    activeShippingTable,
+    effectiveStandardTable,
+    optionalFreeShippingTable,
+    defaultFreight,
+    commissionRate,
+    fixedFee,
+    taxRateOnCost,
+    enableOtherAdditions,
+    otherAdditionsType,
+    defaultOtherAdditions,
+    enableOtherDiscounts,
+    otherDiscountsType,
+    defaultOtherDiscounts,
+  ]);
+
+  const summary = useMemo(() => {
+    const priced = calculatedRows.filter((r) => r.salePrice > 0);
+    const positive = priced.filter((r) => r.netProfit > 0).length;
+    const negative = priced.filter((r) => r.netProfit < 0).length;
+    const avgMargin =
+      priced.length > 0
+        ? priced.reduce((acc, r) => acc + r.profitMarginPercent, 0) /
+          priced.length
+        : 0;
+
+    return {
+      totalItems: calculatedRows.length,
+      pricedCount: priced.length,
+      positive,
+      negative,
+      avgMargin,
+    };
+  }, [calculatedRows]);
+
+  function computeSuggestedPrice(product: ProductDTO): number | null {
+    const key = activePlatform ? priceKey(activePlatform.id, product.id) : "";
+    const rowOfferOptional =
+      activeShippingTable?.shippingType === "frete_gratis_opcional"
+        ? true
+        : Boolean(optionalFreeShippingByKey[key]);
+
+    const rawOtherAddition = otherAdditionsByKey[key] ?? "";
+    const effectiveOtherAddition = enableOtherAdditions
+      ? rawOtherAddition.trim() !== ""
+        ? Math.max(0, parseDecimal(rawOtherAddition))
+        : defaultOtherAdditions
+      : 0;
+    const rawOtherDiscount = otherDiscountsByKey[key] ?? "";
+    const effectiveOtherDiscount = enableOtherDiscounts
+      ? rawOtherDiscount.trim() !== ""
+        ? Math.max(0, parseDecimal(rawOtherDiscount))
+        : defaultOtherDiscounts
+      : 0;
+
+    return suggestSalePriceForMargin({
+      costPrice: product.effectiveCostPrice,
+      targetMarginPercent: targetMargin,
+      commissionRate,
+      fixedFee,
+      taxRateOnCost,
+      otherAdditions: effectiveOtherAddition,
+      otherAdditionsType,
+      otherDiscounts: effectiveOtherDiscount,
+      otherDiscountsType,
+      fallbackFreight: defaultFreight,
+      resolveFreight: activeShippingTable
+        ? (candidatePrice) => {
+            const lookup = resolvePlatformShippingCost({
+              standardTable: effectiveStandardTable
+                ? {
+                    meta: {
+                      capHalfPriceBelow:
+                        effectiveStandardTable.capHalfPriceBelow,
+                      minCost: effectiveStandardTable.minCost,
+                      freeShippingMandatoryFrom:
+                        effectiveStandardTable.freeShippingMandatoryFrom,
+                    },
+                    rules: effectiveStandardTable.rules,
+                  }
+                : null,
+              optionalFreeShippingTable: optionalFreeShippingTable
+                ? {
+                    meta: {
+                      capHalfPriceBelow:
+                        optionalFreeShippingTable.capHalfPriceBelow,
+                      minCost: optionalFreeShippingTable.minCost,
+                      freeShippingMandatoryFrom:
+                        optionalFreeShippingTable.freeShippingMandatoryFrom,
+                    },
+                    rules: optionalFreeShippingTable.rules,
+                  }
+                : null,
+              offerOptionalFreeShipping: rowOfferOptional,
+              input: {
+                price: candidatePrice,
+                weightKg: product.weight,
+                widthCm: product.width,
+                lengthCm: product.length,
+                heightCm: product.height,
+              },
+            });
+            return lookup.matched && lookup.finalCost !== null
+              ? lookup.finalCost
+              : null;
+          }
+        : undefined,
+    });
+  }
+
+  function handleToggleOptionalFreeShippingAll(enable: boolean) {
+    if (!activePlatform) return;
+    setOptionalFreeShippingByKey((prev) => {
+      const next = { ...prev };
+      for (const product of filteredProducts) {
+        next[priceKey(activePlatform.id, product.id)] = enable;
+      }
+      return next;
+    });
+  }
+
+  function handleApplyTargetMarginAll() {
+    if (!activePlatform) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
+
+    const nextInputs: Record<string, string> = { ...salePriceInputs };
+    let applied = 0;
+
+    for (const product of filteredProducts) {
+      const suggested = computeSuggestedPrice(product);
+      if (suggested !== null) {
+        nextInputs[priceKey(activePlatform.id, product.id)] =
+          suggested.toFixed(2);
+        applied += 1;
+      }
+    }
+
+    if (applied === 0) {
+      setErrorMessage(
+        "A soma de Comissão (%) + % Lucro Alvo deve ser menor que 100% para calcular o preço."
+      );
+      return;
+    }
+
+    setSalePriceInputs(nextInputs);
+    setStatusMessage(
+      `Preço sugerido para margem de ${targetMargin.toFixed(
+        1
+      )}% aplicado em ${applied} item(ns).`
+    );
+  }
+
+  function handleApplyTargetMarginSingle(product: ProductDTO) {
+    if (!activePlatform) return;
+    setErrorMessage(null);
+    const suggested = computeSuggestedPrice(product);
+    if (suggested === null) {
+      setErrorMessage(
+        "Comissão (%) + % Lucro Alvo atingem 100% ou mais; reduza a margem alvo."
+      );
+      return;
+    }
+    setSalePriceInputs((prev) => ({
+      ...prev,
+      [priceKey(activePlatform.id, product.id)]: suggested.toFixed(2),
+    }));
+  }
+
+  const selectableTableTypes = useMemo(
+    () =>
+      initialTableTypes.filter(
+        (opt) => opt.active || opt.id === selectedTableTypeId
+      ),
+    [initialTableTypes, selectedTableTypeId]
+  );
+
+  const selectablePricingTypes = useMemo(
+    () =>
+      initialPricingTypes.filter(
+        (opt) => opt.active || opt.id === selectedPricingTypeId
+      ),
+    [initialPricingTypes, selectedPricingTypeId]
+  );
+
+  const filteredSavedTables = useMemo(() => {
+    const q = tableSearchTerm.trim().toLowerCase();
+    return savedTables.filter((t) => {
+      if (
+        tablePlatformFilter !== "all" &&
+        String(t.platformId) !== tablePlatformFilter
+      ) {
+        return false;
+      }
+      if (
+        tableTypeFilter !== "all" &&
+        String(t.tableTypeId ?? "") !== tableTypeFilter
+      ) {
+        return false;
+      }
+      if (
+        pricingTypeFilter !== "all" &&
+        String(t.pricingTypeId ?? "") !== pricingTypeFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        (t.description ?? "").toLowerCase().includes(q) ||
+        t.platform.name.toLowerCase().includes(q) ||
+        (t.tableTypeName ?? "").toLowerCase().includes(q) ||
+        (t.pricingTypeName ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [
+    savedTables,
+    tableSearchTerm,
+    tablePlatformFilter,
+    tableTypeFilter,
+    pricingTypeFilter,
+  ]);
+
+  function openSaveModal() {
+    if (!activePlatform) return;
+    setSaveFormError(null);
+    if (activePricingTable) {
+      setSaveMode("update");
+      setTableNameInput(activePricingTable.name);
+      setTableDescriptionInput(activePricingTable.description ?? "");
+      setSelectedTableTypeId(activePricingTable.tableTypeId);
+      setSelectedPricingTypeId(activePricingTable.pricingTypeId);
+    } else {
+      const today = formatDatePtBr(new Date());
+      setSaveMode("create");
+      setTableNameInput(`${activePlatform.name} — ${today}`);
+      setTableDescriptionInput("");
+    }
+    setSaveModalOpen(true);
+  }
+
+  async function handleConfirmSaveTable(event: FormEvent) {
+    event.preventDefault();
+    if (!activePlatform) return;
+
+    const trimmedName = tableNameInput.trim();
+    if (trimmedName.length < 2) {
+      setSaveFormError(
+        "Informe um nome com pelo menos 2 caracteres para a tabela."
+      );
+      return;
+    }
+
+    setSaving(true);
+    setSaveFormError(null);
+    setErrorMessage(null);
+    setStatusMessage(null);
+
+    try {
+      const items = products
+        .filter((product) => includedProductIdSet.has(product.id))
+        .map((product) => {
+        const key = priceKey(activePlatform.id, product.id);
+        const salePrice = Math.max(0, parseDecimal(salePriceInputs[key] ?? ""));
+        const rawFreight = customFreightInputs[key];
+        const customFreight =
+          rawFreight !== undefined && rawFreight.trim() !== ""
+            ? Math.max(0, parseDecimal(rawFreight))
+            : null;
+        const rawAdd = otherAdditionsByKey[key];
+        const otherAdditions =
+          rawAdd !== undefined && rawAdd.trim() !== ""
+            ? Math.max(0, parseDecimal(rawAdd))
+            : null;
+        const rawDisc = otherDiscountsByKey[key];
+        const otherDiscounts =
+          rawDisc !== undefined && rawDisc.trim() !== ""
+            ? Math.max(0, parseDecimal(rawDisc))
+            : null;
+        return {
+          productId: product.id,
+          salePrice,
+          customFreight,
+          offerOptionalFreeShipping: Boolean(optionalFreeShippingByKey[key]),
+          otherAdditions,
+          otherDiscounts,
+        };
+      });
+
+      const isUpdate = saveMode === "update" && activePricingTable !== null;
+      const endpoint = isUpdate
+        ? `/api/pricing-tables/${activePricingTable.id}`
+        : "/api/pricing-tables";
+
+      const response = await fetch(endpoint, {
+        method: isUpdate ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          description: tableDescriptionInput.trim() || null,
+          platformId: activePlatform.id,
+          shippingTableId: selectedShippingTableId,
+          tableTypeId: selectedTableTypeId,
+          pricingTypeId: selectedPricingTypeId,
+          commissionRate,
+          fixedFee,
+          taxRateOnCost,
+          defaultFreight,
+          targetMargin,
+          enableOtherAdditions,
+          otherAdditionsType,
+          defaultOtherAdditions,
+          enableOtherDiscounts,
+          otherDiscountsType,
+          defaultOtherDiscounts,
+          syncPlatformPrices,
+          items,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        setSaveFormError(
+          data.error ?? "Não foi possível salvar a tabela de precificação."
+        );
+        return;
+      }
+
+      const savedTable: PricingTableDTO = data.table;
+      setSavedTables((prev) => [
+        savedTable,
+        ...prev.filter((t) => t.id !== savedTable.id),
+      ]);
+      setActivePricingTable(savedTable);
+      setSaveModalOpen(false);
+      setStatusMessage(
+        `Tabela "${savedTable.name}" ${isUpdate ? "atualizada" : "salva"} com sucesso (${savedTable.itemCount} produto(s)).`
+      );
+    } catch {
+      setSaveFormError("Erro de comunicação ao salvar a tabela.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleLoadSavedTable(tableSummary: PricingTableDTO) {
+    setLoadingTableId(tableSummary.id);
+    setLoadTableError(null);
+    setErrorMessage(null);
+    setStatusMessage(null);
+
+    try {
+      const response = await fetch(`/api/pricing-tables/${tableSummary.id}`);
+      const data = await response.json();
+      if (!response.ok) {
+        setLoadTableError(
+          data.error ?? "Não foi possível carregar a tabela selecionada."
+        );
+        return;
+      }
+
+      const table: PricingTableDTO = data.table;
+      const targetPlatform = platforms.find((p) => p.id === table.platformId);
+      if (!targetPlatform) {
+        setLoadTableError(
+          `A plataforma "${table.platform.name}" vinculada a esta tabela não está mais disponível.`
+        );
+        return;
+      }
+
+      const prefix = `${table.platformId}:`;
+
+      setSalePriceInputs((prev) => {
+        const next: Record<string, string> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(prefix)) next[k] = v;
+        }
+        for (const item of table.items) {
+          if (item.salePrice > 0) {
+            next[priceKey(table.platformId, item.productId)] = String(
+              item.salePrice
+            );
+          }
+        }
+        return next;
+      });
+
+      setCustomFreightInputs((prev) => {
+        const next: Record<string, string> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(prefix)) next[k] = v;
+        }
+        for (const item of table.items) {
+          if (item.customFreight !== null) {
+            next[priceKey(table.platformId, item.productId)] = String(
+              item.customFreight
+            );
+          }
+        }
+        return next;
+      });
+
+      setOptionalFreeShippingByKey((prev) => {
+        const next: Record<string, boolean> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(prefix)) next[k] = v;
+        }
+        for (const item of table.items) {
+          if (item.offerOptionalFreeShipping) {
+            next[priceKey(table.platformId, item.productId)] = true;
+          }
+        }
+        return next;
+      });
+
+      setOtherAdditionsByKey((prev) => {
+        const next: Record<string, string> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(prefix)) next[k] = v;
+        }
+        for (const item of table.items) {
+          if (item.otherAdditions !== null) {
+            next[priceKey(table.platformId, item.productId)] = String(
+              item.otherAdditions
+            );
+          }
+        }
+        return next;
+      });
+
+      setOtherDiscountsByKey((prev) => {
+        const next: Record<string, string> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(prefix)) next[k] = v;
+        }
+        for (const item of table.items) {
+          if (item.otherDiscounts !== null) {
+            next[priceKey(table.platformId, item.productId)] = String(
+              item.otherDiscounts
+            );
+          }
+        }
+        return next;
+      });
+
+      const hasShippingTable =
+        table.shippingTableId !== null &&
+        allShippingTablesWithOwner.some(
+          (entry) => entry.table.id === table.shippingTableId
+        );
+
+      setSelectedPlatformId(table.platformId);
+      setSelectedShippingTableId(
+        hasShippingTable ? table.shippingTableId : null
+      );
+      setSelectedTableTypeId(table.tableTypeId);
+      setSelectedPricingTypeId(table.pricingTypeId);
+      setCommissionRateInput(String(table.commissionRate));
+      setFixedFeeInput(String(table.fixedFee));
+      setTaxRateOnCostInput(String(table.taxRateOnCost));
+      setDefaultFreightInput(String(table.defaultFreight));
+      setTargetMarginInput(String(table.targetMargin));
+      setEnableOtherAdditions(table.enableOtherAdditions);
+      setOtherAdditionsType(table.otherAdditionsType);
+      setDefaultOtherAdditionsInput(String(table.defaultOtherAdditions));
+      setEnableOtherDiscounts(table.enableOtherDiscounts);
+      setOtherDiscountsType(table.otherDiscountsType);
+      setDefaultOtherDiscountsInput(String(table.defaultOtherDiscounts));
+      const validIds = new Set(products.map((p) => p.id));
+      setIncludedProductIds(
+        table.items
+          .map((item) => item.productId)
+          .filter((id) => validIds.has(id))
+      );
+      setActivePricingTable(table);
+      setLoadModalOpen(false);
+      setStatusMessage(
+        `Tabela "${table.name}" carregada (${table.items.length} produto(s) recuperado(s)).`
+      );
+    } catch {
+      setLoadTableError("Erro de comunicação ao carregar a tabela salva.");
+    } finally {
+      setLoadingTableId(null);
+    }
+  }
+
+  async function handleConfirmDeleteTable() {
+    if (!deleteTableTarget) return;
+    setDeletingTable(true);
+    setDeleteTableError(null);
+
+    try {
+      const response = await fetch(
+        `/api/pricing-tables/${deleteTableTarget.id}`,
+        { method: "DELETE" }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        setDeleteTableError(
+          data.error ?? "Não foi possível excluir a tabela salva."
+        );
+        return;
+      }
+
+      setSavedTables((prev) =>
+        prev.filter((t) => t.id !== deleteTableTarget.id)
+      );
+      if (activePricingTable?.id === deleteTableTarget.id) {
+        setActivePricingTable(null);
+      }
+      setDeleteTableTarget(null);
+    } catch {
+      setDeleteTableError("Erro de comunicação ao excluir a tabela.");
+    } finally {
+      setDeletingTable(false);
+    }
+  }
+
+  async function handleExportExcel() {
+    if (!activePlatform) return;
+    setExporting(true);
+    setErrorMessage(null);
+
+    try {
+      const response = await fetch("/api/pricing/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platformName: activePlatform.name,
+          includeOtherAdditions: enableOtherAdditions,
+          includeOtherDiscounts: enableOtherDiscounts,
+          rows: calculatedRows.map((row) => ({
+            sku: row.product.sku,
+            name: row.product.name,
+            costPrice: row.costPrice,
+            salePrice: row.salePrice,
+            feeValue: row.feeValue,
+            freightValue: row.freightValue,
+            otherAdditionsValue: row.otherAdditionsValue,
+            otherDiscountsValue: row.otherDiscountsValue,
+            grossProfit: row.grossProfit,
+            netProfit: row.netProfit,
+            profitMarginPercent: row.profitMarginPercent,
+          })),
+        }),
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        setErrorMessage(err.error ?? "Não foi possível exportar a planilha.");
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `precificacao-${activePlatform.slug}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setErrorMessage("Erro de comunicação ao gerar o arquivo Excel.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  if (platforms.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+        <Calculator className="mx-auto h-10 w-10 text-slate-400" aria-hidden="true" />
+        <h1 className="mt-3 text-lg font-semibold text-slate-900">
+          Nenhuma plataforma cadastrada
+        </h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Cadastre ao menos uma plataforma antes de usar a calculadora.
+        </p>
+        <Link
+          href="/plataformas"
+          className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+        >
+          Ir para Plataformas
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Calculadora de Precificação
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Simule e salve o Valor de VENDA por plataforma com cálculo automático
+            de taxas, frete por cubagem/faixa de preço, lucro bruto e lucro
+            líquido.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setLoadTableError(null);
+              setLoadModalOpen(true);
+            }}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50"
+          >
+            <FolderOpen className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+            <span>Tabelas Salvas</span>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+              {savedTables.length}
+            </span>
+          </button>
+
+          {canExport ? (
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={exporting || calculatedRows.length === 0}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Download className="h-4 w-4 text-slate-500" aria-hidden="true" />
+              <span>{exporting ? "Exportando..." : "Exportar Excel"}</span>
+            </button>
+          ) : null}
+
+          {canSave ? (
+            <SaveButton
+              type="button"
+              onClick={openSaveModal}
+              loading={saving}
+              label="Salvar tabela de precificação"
+            />
+          ) : null}
+        </div>
+      </div>
+
+      {activePricingTable ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-sm text-indigo-950">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+              Tabela carregada
+            </span>
+            <span className="font-semibold">{activePricingTable.name}</span>
+            <span className="text-xs text-indigo-700">
+              • {activePricingTable.platform.name}
+            </span>
+            {activePricingTable.tableTypeName ? (
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-indigo-800 ring-1 ring-indigo-200">
+                Tabela: {activePricingTable.tableTypeName}
+              </span>
+            ) : null}
+            {activePricingTable.pricingTypeName ? (
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-indigo-800 ring-1 ring-indigo-200">
+                Precificação: {activePricingTable.pricingTypeName}
+              </span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={() => setActivePricingTable(null)}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Desvincular</span>
+          </button>
+        </div>
+      ) : null}
+
+      {/* Painel de Parâmetros da Plataforma e Simulação */}
+      <section
+        aria-label="Parâmetros da plataforma"
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+      >
+        <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-6">
+          <div className="lg:col-span-2">
+            <label
+              htmlFor="calc-platform"
+              className="mb-1 block text-xs font-medium text-slate-600"
+            >
+              Plataforma
+            </label>
+            <select
+              id="calc-platform"
+              value={activePlatform?.id ?? 0}
+              onChange={(e) => handleChangePlatform(Number(e.target.value))}
+              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900"
+            >
+              {platforms.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} {!p.active ? "(Inativa)" : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-2">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="calc-shipping-table"
+                className="block text-xs font-medium text-slate-600"
+              >
+                Tabela de Frete
+              </label>
+              {isReusedShippingTable && activeShippingTableOwner ? (
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                  Compartilhada de {activeShippingTableOwner.name}
+                </span>
+              ) : null}
+            </div>
+            <select
+              id="calc-shipping-table"
+              value={
+                selectedShippingTableId !== null
+                  ? String(selectedShippingTableId)
+                  : ""
+              }
+              onChange={(e) =>
+                setSelectedShippingTableId(
+                  e.target.value ? Number(e.target.value) : null
+                )
+              }
+              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+            >
+              <option value="">Sem tabela (usar frete padrão/manual)</option>
+              {activePlatform && activePlatform.shippingTables.length > 0 ? (
+                <optgroup label={`Desta plataforma (${activePlatform.name})`}>
+                  {activePlatform.shippingTables.map((table) => (
+                    <option key={table.id} value={String(table.id)}>
+                      {table.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {allShippingTablesWithOwner.some(
+                (entry) => entry.ownerPlatform.id !== activePlatform?.id
+              ) ? (
+                <optgroup label="Reutilizar de outras plataformas">
+                  {allShippingTablesWithOwner
+                    .filter(
+                      (entry) => entry.ownerPlatform.id !== activePlatform?.id
+                    )
+                    .map((entry) => (
+                      <option key={entry.table.id} value={String(entry.table.id)}>
+                        {entry.table.name} ({entry.ownerPlatform.name})
+                      </option>
+                    ))}
+                </optgroup>
+              ) : null}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="calc-commission"
+              className="mb-1 block text-xs font-medium text-slate-600"
+            >
+              Comissão (%)
+            </label>
+            <input
+              id="calc-commission"
+              type="text"
+              inputMode="decimal"
+              value={commissionRateInput}
+              onChange={(e) => setCommissionRateInput(e.target.value)}
+              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+            />
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label
+                htmlFor="calc-fixed-fee"
+                className="text-xs font-medium text-slate-600"
+              >
+                Taxa Fixa (R$)
+              </label>
+              {fixedFee > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setFixedFeeInput("0")}
+                  className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700"
+                >
+                  Zerar
+                </button>
+              ) : null}
+            </div>
+            <input
+              id="calc-fixed-fee"
+              type="text"
+              inputMode="decimal"
+              value={fixedFeeInput}
+              onChange={(e) => setFixedFeeInput(e.target.value)}
+              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+            />
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-4 lg:grid-cols-6">
+          <div>
+            <label
+              htmlFor="calc-tax-cost"
+              className="mb-1 block text-xs font-medium text-slate-600"
+            >
+              Imposto s/ Custo (%)
+            </label>
+            <input
+              id="calc-tax-cost"
+              type="text"
+              inputMode="decimal"
+              value={taxRateOnCostInput}
+              onChange={(e) => setTaxRateOnCostInput(e.target.value)}
+              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="calc-default-freight"
+              className="mb-1 block text-xs font-medium text-slate-600"
+            >
+              Frete Padrão (R$)
+            </label>
+            <input
+              id="calc-default-freight"
+              type="text"
+              inputMode="decimal"
+              value={defaultFreightInput}
+              onChange={(e) => setDefaultFreightInput(e.target.value)}
+              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+            />
+          </div>
+
+          <div className="md:col-span-2 lg:col-span-4 flex flex-wrap items-end gap-3">
+            <div className="w-40">
+              <label
+                htmlFor="calc-target-margin"
+                className="mb-1 block text-xs font-medium text-slate-600"
+              >
+                Simular % Lucro Alvo
+              </label>
+              <input
+                id="calc-target-margin"
+                type="text"
+                inputMode="decimal"
+                value={targetMarginInput}
+                onChange={(e) => setTargetMarginInput(e.target.value)}
+                className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleApplyTargetMarginAll}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+            >
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              <span>Aplicar Margem em Todos</span>
+            </button>
+
+            {mandatoryFreeShippingFrom !== null ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleToggleOptionalFreeShippingAll(true)}
+                  className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  Ativar Frete Grátis (&lt; R$ {mandatoryFreeShippingFrom})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleOptionalFreeShippingAll(false)}
+                  className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
+                >
+                  Desativar Opcional
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Opções ativáveis: Outros acréscimos e Outros descontos */}
+        <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
+          <div
+            className={`rounded-xl border p-3.5 transition ${
+              enableOtherAdditions
+                ? "border-amber-200 bg-amber-50/40"
+                : "border-slate-200 bg-slate-50/60"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="toggle-other-additions"
+                className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-slate-800"
+              >
+                <input
+                  id="toggle-other-additions"
+                  type="checkbox"
+                  checked={enableOtherAdditions}
+                  onChange={(e) => setEnableOtherAdditions(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 accent-indigo-600"
+                />
+                <span>Outros Acréscimos</span>
+              </label>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  enableOtherAdditions
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-slate-200/80 text-slate-600"
+                }`}
+              >
+                {enableOtherAdditions ? "Ativado" : "Inativo"}
+              </span>
+            </div>
+
+            {enableOtherAdditions ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Unidade de Outros Acréscimos"
+                  value={otherAdditionsType}
+                  onChange={(e) =>
+                    setOtherAdditionsType(
+                      e.target.value === "percent" ? "percent" : "fixed"
+                    )
+                  }
+                  className="h-10 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800"
+                >
+                  <option value="fixed">Valor fixo (R$)</option>
+                  <option value="percent">% sobre Venda</option>
+                </select>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Valor padrão de Outros Acréscimos"
+                  value={defaultOtherAdditionsInput}
+                  onChange={(e) =>
+                    setDefaultOtherAdditionsInput(e.target.value)
+                  }
+                  placeholder="0.00"
+                  className="h-10 w-28 rounded-lg border border-slate-300 bg-white px-2.5 text-right text-xs font-medium tabular-nums text-slate-900"
+                />
+                <span className="text-[11px] text-slate-500">
+                  Padrão (ajustável por produto)
+                </span>
+              </div>
+            ) : null}
+          </div>
+
+          <div
+            className={`rounded-xl border p-3.5 transition ${
+              enableOtherDiscounts
+                ? "border-rose-200 bg-rose-50/40"
+                : "border-slate-200 bg-slate-50/60"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="toggle-other-discounts"
+                className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-slate-800"
+              >
+                <input
+                  id="toggle-other-discounts"
+                  type="checkbox"
+                  checked={enableOtherDiscounts}
+                  onChange={(e) => setEnableOtherDiscounts(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 accent-indigo-600"
+                />
+                <span>Outros Descontos</span>
+              </label>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  enableOtherDiscounts
+                    ? "bg-rose-100 text-rose-800"
+                    : "bg-slate-200/80 text-slate-600"
+                }`}
+              >
+                {enableOtherDiscounts ? "Ativado" : "Inativo"}
+              </span>
+            </div>
+
+            {enableOtherDiscounts ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Unidade de Outros Descontos"
+                  value={otherDiscountsType}
+                  onChange={(e) =>
+                    setOtherDiscountsType(
+                      e.target.value === "percent" ? "percent" : "fixed"
+                    )
+                  }
+                  className="h-10 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800"
+                >
+                  <option value="fixed">Valor fixo (R$)</option>
+                  <option value="percent">% sobre Venda</option>
+                </select>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Valor padrão de Outros Descontos"
+                  value={defaultOtherDiscountsInput}
+                  onChange={(e) =>
+                    setDefaultOtherDiscountsInput(e.target.value)
+                  }
+                  placeholder="0.00"
+                  className="h-10 w-28 rounded-lg border border-slate-300 bg-white px-2.5 text-right text-xs font-medium tabular-nums text-slate-900"
+                />
+                <span className="text-[11px] text-slate-500">
+                  Padrão (ajustável por produto)
+                </span>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {mandatoryFreeShippingFrom !== null ? (
+          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900">
+            <strong>Regra de Frete Grátis:</strong> obrigatório para produtos a
+            partir de{" "}
+            <strong>{formatCurrency(mandatoryFreeShippingFrom)}</strong>, quando
+            ativado, valores de frete apresentam uma tarifa mínima de{" "}
+            <strong>{formatCurrency(optionalMinCost)}</strong>.
+          </p>
+        ) : null}
+      </section>
+
+      {/* Feedbacks */}
+      <div aria-live="polite" className="space-y-2">
+        {errorMessage ? (
+          <p
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
+          >
+            {errorMessage}
+          </p>
+        ) : null}
+        {statusMessage ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{statusMessage}</span>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Resumo Rápido */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <span className="text-xs font-medium text-slate-500">
+            Itens Precificados
+          </span>
+          <p className="mt-1 text-2xl font-bold text-slate-900">
+            {summary.pricedCount}
+            <span className="ml-1.5 text-sm font-normal text-slate-400">
+              / {summary.totalItems}
+            </span>
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <span className="text-xs font-medium text-slate-500">
+            Margem Média (% LUCRO)
+          </span>
+          <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
+            {summary.avgMargin.toFixed(2)}%
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <span className="text-xs font-medium text-slate-500">
+            Saúde dos Preços
+          </span>
+          <p className="mt-1 text-sm font-semibold text-slate-800">
+            <span className="text-emerald-700">{summary.positive} com lucro</span>
+            {" • "}
+            <span className="text-red-600">{summary.negative} em prejuízo</span>
+          </p>
+        </div>
+      </div>
+
+      {/* Tabela da Calculadora */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-xs">
+        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
+            <search className="w-full sm:max-w-sm">
+              <label htmlFor={searchInputId} className="sr-only">
+                Filtrar produtos por SKU, EAN ou nome
+              </label>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  id={searchInputId}
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="Filtrar por SKU, EAN ou item..."
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400"
+                />
+              </div>
+            </search>
+
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
+              {(
+                [
+                  { id: "all", label: "Todos" },
+                  { id: "simple", label: "Simples" },
+                  { id: "kit", label: "Kits" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setTypeFilter(tab.id)}
+                  className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                    typeFilter === tab.id
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {availableProductsToAdd.length > 0 ? (
+              <select
+                aria-label="Adicionar produto à tabela"
+                value=""
+                onChange={(e) => {
+                  const id = Number(e.target.value);
+                  if (id > 0) {
+                    handleAddSingleProduct(id);
+                  }
+                }}
+                className="min-h-11 max-w-64 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700"
+              >
+                <option value="">+ Adicionar produto...</option>
+                {availableProductsToAdd.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.sku}
+                    {p.ean ? ` • EAN ${p.ean}` : ""} — {p.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={openBulkProductsModal}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+            >
+              <ListChecks className="h-4 w-4" aria-hidden="true" />
+              <span>Escolher Produtos em Massa</span>
+              <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                {includedProductIds.length}/{products.length}
+              </span>
+            </button>
+
+            <p className="text-xs font-medium text-slate-500">
+              {calculatedRows.length} exibido(s)
+            </p>
+          </div>
+        </div>
+
+        {calculatedRows.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-sm text-slate-500">
+              {includedProductIds.length === 0
+                ? "Nenhum produto incluído nesta tabela."
+                : "Nenhum produto encontrado para o filtro aplicado."}
+            </p>
+            {includedProductIds.length === 0 && products.length > 0 ? (
+              <button
+                type="button"
+                onClick={openBulkProductsModal}
+                className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
+              >
+                <ListChecks className="h-4 w-4" aria-hidden="true" />
+                <span>Escolher Produtos em Massa</span>
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  <th className="px-4 py-3">SKU</th>
+                  <th className="min-w-52 px-4 py-3">ITEM</th>
+                  <th className="px-4 py-3 text-right">CUSTO</th>
+                  <th className="min-w-40 px-4 py-3 text-right">Valor VENDA</th>
+                  <th className="px-4 py-3 text-right">TAXA</th>
+                  <th className="min-w-32 px-4 py-3 text-right">FRETE</th>
+                  {enableOtherAdditions ? (
+                    <th className="min-w-32 px-4 py-3 text-right">
+                      OUTROS ACRÉSC.
+                    </th>
+                  ) : null}
+                  {enableOtherDiscounts ? (
+                    <th className="min-w-32 px-4 py-3 text-right">
+                      OUTROS DESC.
+                    </th>
+                  ) : null}
+                  <th className="px-4 py-3 text-right">
+                    L. BRUTO (Pre impostos)
+                  </th>
+                  <th className="px-4 py-3 text-right">LUCRO LÍQ.</th>
+                  <th className="px-4 py-3 text-right">% LUCRO</th>
+                  <th className="w-12 px-3 py-3 text-center">
+                    <span className="sr-only">Remover</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {calculatedRows.map((row) => {
+                  const hasSale = row.salePrice > 0;
+                  const marginBadgeClass = !hasSale
+                    ? "bg-slate-100 text-slate-500"
+                    : row.profitMarginPercent < 0
+                      ? "bg-red-50 text-red-700"
+                      : row.profitMarginPercent < 15
+                        ? "bg-amber-50 text-amber-800"
+                        : "bg-emerald-50 text-emerald-700";
+
+                  return (
+                    <tr key={row.product.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-700">
+                        <span>{row.product.sku}</span>
+                        {row.product.ean ? (
+                          <span className="mt-0.5 block text-[10px] font-normal text-slate-500">
+                            EAN: {row.product.ean}
+                          </span>
+                        ) : null}
+                      </td>
+
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-slate-900">
+                            {row.product.name}
+                          </span>
+                          {row.product.isKit ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                              <Layers className="h-3 w-3" aria-hidden="true" />
+                              Kit
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          Peso considerado: {row.consideredWeight.toFixed(3)} kg
+                        </p>
+                      </td>
+
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        <span className="font-medium text-slate-900">
+                          {formatCurrency(row.costPrice)}
+                        </span>
+                        {row.product.costSource === "negotiation" ? (
+                          <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700">
+                            Condição Comercial
+                          </span>
+                        ) : row.product.costSource === "kit_components" ? (
+                          <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700">
+                            Condição (itens)
+                          </span>
+                        ) : null}
+                      </td>
+
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <label
+                            htmlFor={`sale-${row.product.id}`}
+                            className="sr-only"
+                          >
+                            Valor de venda para {row.product.sku}
+                          </label>
+                          <input
+                            id={`sale-${row.product.id}`}
+                            type="text"
+                            inputMode="decimal"
+                            value={row.rawSale}
+                            onChange={(e) =>
+                              setSalePriceInputs((prev) => ({
+                                ...prev,
+                                [row.key]: e.target.value,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="h-10 w-28 rounded-lg border border-slate-300 bg-white px-2.5 text-right text-sm font-semibold tabular-nums text-slate-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleApplyTargetMarginSingle(row.product)
+                            }
+                            title={`Sugerir preço para ${targetMargin}% de lucro`}
+                            aria-label={`Sugerir preço para ${row.product.sku}`}
+                            className="inline-flex h-10 w-9 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 transition hover:bg-indigo-100"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                        {hasSale ? formatCurrency(row.feeValue) : "—"}
+                      </td>
+
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {activeShippingTable ? (
+                          <div className="space-y-1">
+                            <span className="font-medium text-slate-800">
+                              {hasSale ? formatCurrency(row.freightValue) : "—"}
+                            </span>
+                            {hasSale && row.freightHint ? (
+                              <span className="block text-[10px] text-slate-500">
+                                {row.flooredByMinCost
+                                  ? `Piso mínimo (${formatCurrency(
+                                      optionalMinCost
+                                    )})`
+                                  : row.cappedByHalfPrice
+                                    ? "Teto 50% (< R$ 19)"
+                                    : row.freightHint}
+                              </span>
+                            ) : null}
+                            {hasSale &&
+                            row.freeShippingStatus === "mandatory" ? (
+                              <span className="inline-flex rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                Frete grátis obrigatório
+                              </span>
+                            ) : hasSale &&
+                              (row.freeShippingStatus === "optional_enabled" ||
+                                row.freeShippingStatus ===
+                                  "optional_disabled") ? (
+                              <label className="mt-1 inline-flex cursor-pointer items-center justify-end gap-1.5 text-[11px] font-medium text-slate-600">
+                                <input
+                                  type="checkbox"
+                                  disabled={
+                                    activeShippingTable.shippingType ===
+                                    "frete_gratis_opcional"
+                                  }
+                                  checked={row.offerOptionalFreeShipping}
+                                  onChange={(e) =>
+                                    setOptionalFreeShippingByKey((prev) => ({
+                                      ...prev,
+                                      [row.key]: e.target.checked,
+                                    }))
+                                  }
+                                  className="h-3.5 w-3.5 rounded border-slate-300 accent-indigo-600"
+                                />
+                                <span>
+                                  Frete grátis (mín.{" "}
+                                  {formatCurrency(optionalMinCost)})
+                                </span>
+                              </label>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="inline-flex justify-end">
+                            <label
+                              htmlFor={`freight-${row.product.id}`}
+                              className="sr-only"
+                            >
+                              Frete manual para {row.product.sku}
+                            </label>
+                            <input
+                              id={`freight-${row.product.id}`}
+                              type="text"
+                              inputMode="decimal"
+                              value={row.rawCustomFreight}
+                              onChange={(e) =>
+                                setCustomFreightInputs((prev) => ({
+                                  ...prev,
+                                  [row.key]: e.target.value,
+                                }))
+                              }
+                              placeholder={defaultFreight.toFixed(2)}
+                              className="h-10 w-24 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs tabular-nums text-slate-700"
+                            />
+                          </div>
+                        )}
+                      </td>
+
+                      {enableOtherAdditions ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <div className="inline-flex flex-col items-end">
+                            <label
+                              htmlFor={`add-${row.product.id}`}
+                              className="sr-only"
+                            >
+                              Outros acréscimos para {row.product.sku}
+                            </label>
+                            <div className="inline-flex items-center gap-1">
+                              <input
+                                id={`add-${row.product.id}`}
+                                type="text"
+                                inputMode="decimal"
+                                value={row.rawOtherAddition}
+                                onChange={(e) =>
+                                  setOtherAdditionsByKey((prev) => ({
+                                    ...prev,
+                                    [row.key]: e.target.value,
+                                  }))
+                                }
+                                placeholder={defaultOtherAdditions.toFixed(2)}
+                                className="h-9 w-20 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs tabular-nums text-slate-800"
+                              />
+                              <span className="text-[11px] text-slate-500">
+                                {otherAdditionsType === "percent" ? "%" : "R$"}
+                              </span>
+                            </div>
+                            {hasSale && otherAdditionsType === "percent" ? (
+                              <span className="mt-0.5 text-[10px] text-slate-500">
+                                {formatCurrency(row.otherAdditionsValue)}
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                      ) : null}
+
+                      {enableOtherDiscounts ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <div className="inline-flex flex-col items-end">
+                            <label
+                              htmlFor={`disc-${row.product.id}`}
+                              className="sr-only"
+                            >
+                              Outros descontos para {row.product.sku}
+                            </label>
+                            <div className="inline-flex items-center gap-1">
+                              <input
+                                id={`disc-${row.product.id}`}
+                                type="text"
+                                inputMode="decimal"
+                                value={row.rawOtherDiscount}
+                                onChange={(e) =>
+                                  setOtherDiscountsByKey((prev) => ({
+                                    ...prev,
+                                    [row.key]: e.target.value,
+                                  }))
+                                }
+                                placeholder={defaultOtherDiscounts.toFixed(2)}
+                                className="h-9 w-20 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs tabular-nums text-slate-800"
+                              />
+                              <span className="text-[11px] text-slate-500">
+                                {otherDiscountsType === "percent" ? "%" : "R$"}
+                              </span>
+                            </div>
+                            {hasSale && otherDiscountsType === "percent" ? (
+                              <span className="mt-0.5 text-[10px] text-slate-500">
+                                {formatCurrency(row.otherDiscountsValue)}
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                      ) : null}
+
+                      <td
+                        className={`px-4 py-3 text-right font-medium tabular-nums ${
+                          !hasSale
+                            ? "text-slate-400"
+                            : row.grossProfit < 0
+                              ? "text-red-600"
+                              : "text-slate-900"
+                        }`}
+                      >
+                        {hasSale ? formatCurrency(row.grossProfit) : "—"}
+                      </td>
+
+                      <td
+                        className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                          !hasSale
+                            ? "text-slate-400"
+                            : row.netProfit < 0
+                              ? "text-red-600"
+                              : "text-emerald-700"
+                        }`}
+                      >
+                        {hasSale ? formatCurrency(row.netProfit) : "—"}
+                      </td>
+
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${marginBadgeClass}`}
+                        >
+                          {hasSale
+                            ? `${row.profitMarginPercent.toFixed(2)}%`
+                            : "—"}
+                        </span>
+                      </td>
+
+                      <td className="px-3 py-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleRemoveProductFromTable(row.product.id)
+                          }
+                          title={`Remover ${row.product.sku} da tabela`}
+                          aria-label={`Remover ${row.product.sku} da tabela`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                        >
+                          <X className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs text-slate-600">
+          <strong>Fórmulas aplicadas:</strong>{" "}
+          <code>
+            L. BRUTO (Pre impostos) = Valor VENDA - CUSTO - TAXA - FRETE
+            {enableOtherAdditions ? " - OUTROS ACRÉSC." : ""}
+            {enableOtherDiscounts ? " - OUTROS DESC." : ""}
+          </code>
+          {" • "}
+          <code>
+            LUCRO LÍQ. = L. BRUTO - (CUSTO × {taxRateOnCost}%)
+          </code>
+          {" • "}
+          <code>% LUCRO = (LUCRO LÍQ. ÷ Valor VENDA) × 100</code>
+        </div>
+      </div>
+
+      {/* Modal Salvar Tabela de Precificação */}
+      <ModalDialog
+        open={saveModalOpen}
+        onClose={() => setSaveModalOpen(false)}
+        title="Salvar Tabela de Precificação"
+        titleId={saveModalTitleId}
+        description="Dê um nome para salvar os parâmetros e os preços atuais e poder recuperá-los depois."
+        closedBy="closerequest"
+      >
+        <form onSubmit={handleConfirmSaveTable} className="space-y-4" noValidate>
+          {activePricingTable ? (
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSaveMode("update");
+                  setTableNameInput(activePricingTable.name);
+                  setTableDescriptionInput(
+                    activePricingTable.description ?? ""
+                  );
+                }}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  saveMode === "update"
+                    ? "bg-white text-indigo-700 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Atualizar tabela atual
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSaveMode("create");
+                  setTableNameInput(`${activePricingTable.name} (Cópia)`);
+                }}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  saveMode === "create"
+                    ? "bg-white text-indigo-700 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Salvar como nova tabela
+              </button>
+            </div>
+          ) : null}
+
+          <div>
+            <label
+              htmlFor="save-table-name"
+              className="mb-1.5 block text-sm font-medium text-slate-700"
+            >
+              Nome da tabela{" "}
+              <span aria-hidden="true" className="text-red-600">
+                *
+              </span>
+            </label>
+            <input
+              id="save-table-name"
+              type="text"
+              value={tableNameInput}
+              onChange={(e) => setTableNameInput(e.target.value)}
+              placeholder="Ex.: Campanha Natal Mercado Livre"
+              maxLength={120}
+              required
+              className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900"
+            />
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-slate-700">
+                Classificação da Tabela
+              </span>
+              <Link
+                href="/precificacao/tipos"
+                className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+              >
+                Gerenciar nomes
+              </Link>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="save-table-type"
+                  className="mb-1 block text-xs font-medium text-slate-600"
+                >
+                  Tipo de Tabela
+                </label>
+                <select
+                  id="save-table-type"
+                  value={
+                    selectedTableTypeId !== null
+                      ? String(selectedTableTypeId)
+                      : ""
+                  }
+                  onChange={(e) =>
+                    setSelectedTableTypeId(
+                      e.target.value ? Number(e.target.value) : null
+                    )
+                  }
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                >
+                  <option value="">Não definido</option>
+                  {selectableTableTypes.map((opt) => (
+                    <option key={opt.id} value={String(opt.id)}>
+                      {opt.name} {!opt.active ? "(Inativo)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="save-pricing-type"
+                  className="mb-1 block text-xs font-medium text-slate-600"
+                >
+                  Tipo de Precificação
+                </label>
+                <select
+                  id="save-pricing-type"
+                  value={
+                    selectedPricingTypeId !== null
+                      ? String(selectedPricingTypeId)
+                      : ""
+                  }
+                  onChange={(e) =>
+                    setSelectedPricingTypeId(
+                      e.target.value ? Number(e.target.value) : null
+                    )
+                  }
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                >
+                  <option value="">Não definido</option>
+                  {selectablePricingTypes.map((opt) => (
+                    <option key={opt.id} value={String(opt.id)}>
+                      {opt.name} {!opt.active ? "(Inativo)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="save-table-desc"
+              className="mb-1.5 block text-sm font-medium text-slate-700"
+            >
+              Observações (opcional)
+            </label>
+            <textarea
+              id="save-table-desc"
+              rows={2}
+              value={tableDescriptionInput}
+              onChange={(e) => setTableDescriptionInput(e.target.value)}
+              placeholder="Ex.: Simulação com margem de 20% e imposto de 10%"
+              maxLength={500}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900"
+            />
+          </div>
+
+          <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+            <input
+              id="save-table-sync"
+              type="checkbox"
+              checked={syncPlatformPrices}
+              onChange={(e) => setSyncPlatformPrices(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 accent-indigo-600"
+            />
+            <label
+              htmlFor="save-table-sync"
+              className="text-xs font-medium text-slate-700"
+            >
+              Também atualizar os preços padrão de {activePlatform?.name}
+            </label>
+          </div>
+
+          <div aria-live="polite">
+            {saveFormError ? (
+              <p
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
+                {saveFormError}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
+            <button
+              type="button"
+              onClick={() => setSaveModalOpen(false)}
+              disabled={saving}
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <SaveButton
+              loading={saving}
+              label={
+                saveMode === "update" && activePricingTable
+                  ? "Atualizar tabela de precificação"
+                  : "Salvar tabela de precificação"
+              }
+            />
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Modal Tabelas de Precificação Salvas */}
+      <ModalDialog
+        open={loadModalOpen}
+        onClose={() => setLoadModalOpen(false)}
+        title="Tabelas de Precificação Salvas"
+        titleId={loadModalTitleId}
+        description="Selecione uma tabela salva para restaurar os parâmetros e preços na calculadora."
+        closedBy="closerequest"
+        maxWidthClass="max-w-[78rem]"
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={tableSearchTerm}
+                onChange={(e) => setTableSearchTerm(e.target.value)}
+                placeholder="Buscar por nome..."
+                aria-label="Buscar tabelas salvas"
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm text-slate-900"
+              />
+            </div>
+            <select
+              value={tablePlatformFilter}
+              onChange={(e) => setTablePlatformFilter(e.target.value)}
+              aria-label="Filtrar tabelas por plataforma"
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-700"
+            >
+              <option value="all">Todas as plataformas</option>
+              {platforms.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={tableTypeFilter}
+              onChange={(e) => setTableTypeFilter(e.target.value)}
+              aria-label="Filtrar por tipo de tabela"
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-700"
+            >
+              <option value="all">Todos os tipos de tabela</option>
+              {initialTableTypes.map((opt) => (
+                <option key={opt.id} value={String(opt.id)}>
+                  {opt.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={pricingTypeFilter}
+              onChange={(e) => setPricingTypeFilter(e.target.value)}
+              aria-label="Filtrar por tipo de precificação"
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-700"
+            >
+              <option value="all">Todos os tipos de precificação</option>
+              {initialPricingTypes.map((opt) => (
+                <option key={opt.id} value={String(opt.id)}>
+                  {opt.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {loadTableError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+            >
+              {loadTableError}
+            </p>
+          ) : null}
+
+          {filteredSavedTables.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 px-6 py-10 text-center">
+              <FolderOpen
+                className="mx-auto h-8 w-8 text-slate-400"
+                aria-hidden="true"
+              />
+              <p className="mt-2 text-sm font-medium text-slate-800">
+                Nenhuma tabela salva encontrada
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {savedTables.length === 0
+                  ? "Clique no botão de salvar na calculadora para gravar sua primeira tabela."
+                  : "Ajuste os filtros de busca para localizar a tabela desejada."}
+              </p>
+            </div>
+          ) : (
+            <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+              {filteredSavedTables.map((table) => {
+                const isCurrent = activePricingTable?.id === table.id;
+                const isLoadingRow = loadingTableId === table.id;
+
+                return (
+                  <div
+                    key={table.id}
+                    className={`flex flex-col justify-between gap-3 rounded-xl border p-4 sm:flex-row sm:items-center ${
+                      isCurrent
+                        ? "border-indigo-300 bg-indigo-50/50"
+                        : "border-slate-200 bg-white"
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="break-words text-sm font-semibold text-slate-900">
+                          {table.name}
+                        </span>
+                        {isCurrent ? (
+                          <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                            Carregada
+                          </span>
+                        ) : null}
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: table.platform.color }}
+                            aria-hidden="true"
+                          />
+                          {table.platform.name}
+                        </span>
+                        {table.shippingTableName ? (
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                            {table.shippingTableName}
+                          </span>
+                        ) : null}
+                        {table.tableTypeName ? (
+                          <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                            {table.tableTypeName}
+                          </span>
+                        ) : null}
+                        {table.pricingTypeName ? (
+                          <span className="rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700">
+                            {table.pricingTypeName}
+                          </span>
+                        ) : null}
+                        {table.enableOtherAdditions ? (
+                          <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                            Acréscimos:{" "}
+                            {table.otherAdditionsType === "percent"
+                              ? `${table.defaultOtherAdditions}%`
+                              : formatCurrency(table.defaultOtherAdditions)}
+                          </span>
+                        ) : null}
+                        {table.enableOtherDiscounts ? (
+                          <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">
+                            Descontos:{" "}
+                            {table.otherDiscountsType === "percent"
+                              ? `${table.defaultOtherDiscounts}%`
+                              : formatCurrency(table.defaultOtherDiscounts)}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {table.description ? (
+                        <p className="text-xs text-slate-600">
+                          {table.description}
+                        </p>
+                      ) : null}
+
+                      <p className="text-[11px] text-slate-500">
+                        Comissão {table.commissionRate}% • Taxa{" "}
+                        {formatCurrency(table.fixedFee)} • Imposto{" "}
+                        {table.taxRateOnCost}% •{" "}
+                        <strong>{table.itemCount}</strong> produto(s) •{" "}
+                        {formatDateTimePtBr(table.updatedAt)}
+                        {table.createdByName
+                          ? ` • por ${table.createdByName}`
+                          : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSavedTable(table)}
+                        disabled={loadingTableId !== null}
+                        className="inline-flex min-h-10 items-center justify-center rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+                      >
+                        {isLoadingRow ? "Carregando..." : "Carregar"}
+                      </button>
+
+                      {canSave ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteTableError(null);
+                            setDeleteTableTarget(table);
+                          }}
+                          disabled={loadingTableId !== null}
+                          aria-label={`Excluir tabela ${table.name}`}
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-red-600 transition hover:border-red-200 hover:bg-red-50 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex justify-end border-t border-slate-200 pt-3">
+            <button
+              type="button"
+              onClick={() => setLoadModalOpen(false)}
+              className="min-h-10 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Fechar
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
+
+      {/* Modal Escolher Produtos em Massa */}
+      <ModalDialog
+        open={bulkModalOpen}
+        onClose={() => setBulkModalOpen(false)}
+        title="Escolher Produtos em Massa"
+        titleId={bulkModalTitleId}
+        description="Marque os produtos ou cole uma lista de SKUs ou EANs para definir quais itens farão parte desta tabela."
+        closedBy="closerequest"
+        maxWidthClass="max-w-[70rem]"
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={bulkSearchTerm}
+                onChange={(e) => setBulkSearchTerm(e.target.value)}
+                placeholder="Filtrar por SKU, EAN, nome ou ID..."
+                aria-label="Filtrar produtos na seleção em massa"
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm text-slate-900"
+              />
+            </div>
+
+            <select
+              value={bulkTypeFilter}
+              onChange={(e) =>
+                setBulkTypeFilter(
+                  e.target.value as "all" | "simple" | "kit"
+                )
+              }
+              aria-label="Filtrar por tipo de produto"
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-700"
+            >
+              <option value="all">Todos os tipos (Simples e Kits)</option>
+              <option value="simple">Somente Simples</option>
+              <option value="kit">Somente Kits</option>
+            </select>
+
+            <select
+              value={bulkSelectionFilter}
+              onChange={(e) =>
+                setBulkSelectionFilter(
+                  e.target.value as "all" | "selected" | "unselected"
+                )
+              }
+              aria-label="Filtrar por status de seleção"
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-700"
+            >
+              <option value="all">Todos ({products.length})</option>
+              <option value="selected">
+                Selecionados ({bulkSelectedIds.length})
+              </option>
+              <option value="unselected">
+                Não selecionados ({products.length - bulkSelectedIds.length})
+              </option>
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleBulkSelectFiltered(true)}
+              disabled={bulkFilteredProducts.length === 0}
+              className="inline-flex min-h-9 items-center rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+            >
+              Selecionar filtrados ({bulkFilteredProducts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkSelectFiltered(false)}
+              disabled={bulkFilteredProducts.length === 0}
+              className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              Desmarcar filtrados
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkSelectAll(true)}
+              className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              Selecionar todos
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkSelectAll(false)}
+              className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50"
+            >
+              Limpar seleção
+            </button>
+          </div>
+
+          {/* Colar lista de SKUs */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <label
+                  htmlFor="bulk-sku-list"
+                  className="mb-1 block text-xs font-semibold text-slate-700"
+                >
+                  Colar lista de SKUs ou EANs (separados por linha, vírgula ou
+                  ponto-e-vírgula)
+                </label>
+                <textarea
+                  id="bulk-sku-list"
+                  rows={2}
+                  value={bulkSkuText}
+                  onChange={(e) => setBulkSkuText(e.target.value)}
+                  placeholder="Ex.: SKU-001, 7891000000018"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
+                />
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleApplyBulkSkuList("add")}
+                  className="inline-flex min-h-10 items-center rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                >
+                  Adicionar códigos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyBulkSkuList("replace")}
+                  className="inline-flex min-h-10 items-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  Substituir pelos códigos
+                </button>
+              </div>
+            </div>
+            {bulkSkuFeedback ? (
+              <p className="mt-2 text-xs font-medium text-slate-700">
+                {bulkSkuFeedback}
+              </p>
+            ) : null}
+          </div>
+
+          {/* Lista de produtos */}
+          <div className="max-h-80 overflow-auto rounded-xl border border-slate-200">
+            {bulkFilteredProducts.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-slate-500">
+                Nenhum produto encontrado para o filtro aplicado.
+              </p>
+            ) : (
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 font-semibold uppercase text-slate-600">
+                  <tr>
+                    <th className="w-10 px-3 py-2.5 text-center">Sel.</th>
+                    <th className="px-3 py-2.5">SKU</th>
+                    <th className="px-3 py-2.5">EAN</th>
+                    <th className="px-3 py-2.5">Produto</th>
+                    <th className="px-3 py-2.5">Tipo</th>
+                    <th className="px-3 py-2.5 text-right">Custo Efetivo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {bulkFilteredProducts.map((product) => {
+                    const checked = bulkSelectedSet.has(product.id);
+                    return (
+                      <tr
+                        key={product.id}
+                        onClick={() => toggleBulkProduct(product.id)}
+                        className={`cursor-pointer transition ${
+                          checked
+                            ? "bg-indigo-50/60 hover:bg-indigo-50"
+                            : "hover:bg-slate-50"
+                        }`}
+                      >
+                        <td
+                          className="px-3 py-2.5 text-center"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleBulkProduct(product.id)}
+                            aria-label={`Selecionar ${product.sku}`}
+                            className="h-4 w-4 rounded border-slate-300 accent-indigo-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 font-mono font-semibold text-indigo-700">
+                          {product.sku}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-slate-600">
+                          {product.ean ?? "—"}
+                        </td>
+                        <td className="px-3 py-2.5 font-medium text-slate-900">
+                          {product.name}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span
+                            className={`inline-flex rounded px-2 py-0.5 text-[11px] font-medium ${
+                              product.isKit
+                                ? "bg-violet-50 text-violet-700"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {product.isKit ? "Kit" : "Simples"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">
+                          {formatCurrency(product.effectiveCostPrice)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
+            <p className="text-xs font-medium text-slate-600">
+              <strong>{bulkSelectedIds.length}</strong> de{" "}
+              <strong>{products.length}</strong> produto(s) selecionado(s)
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setBulkModalOpen(false)}
+                className="min-h-10 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBulkProducts}
+                className="min-h-10 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
+              >
+                Aplicar Seleção
+              </button>
+            </div>
+          </div>
+        </div>
+      </ModalDialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTableTarget)}
+        onClose={() => setDeleteTableTarget(null)}
+        onConfirm={handleConfirmDeleteTable}
+        title="Excluir tabela salva"
+        message={
+          deleteTableTarget
+            ? `Tem certeza que deseja excluir a tabela "${deleteTableTarget.name}"? Os preços já gravados na plataforma não serão removidos.`
+            : ""
+        }
+        loading={deletingTable}
+        error={deleteTableError}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,686 @@
+import { z } from "zod";
+
+/**
+ * Converte um texto em slug URL-safe.
+ */
+export function slugify(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Calcula peso cubado padrão em kg: (largura * comprimento * altura) / 6000.
+ */
+export function calculateVolumetricWeight(
+  width?: number | null,
+  length?: number | null,
+  height?: number | null
+): number {
+  const w = Number(width);
+  const l = Number(length);
+  const h = Number(height);
+  if (
+    !Number.isFinite(w) ||
+    !Number.isFinite(l) ||
+    !Number.isFinite(h) ||
+    w <= 0 ||
+    l <= 0 ||
+    h <= 0
+  ) {
+    return 0;
+  }
+  return Number(((w * l * h) / 6000).toFixed(3));
+}
+
+export const loginSchema = z.object({
+  email: z
+    .string({ error: "Informe o e-mail." })
+    .trim()
+    .min(1, "Informe o e-mail.")
+    .email("Informe um e-mail válido.")
+    .transform((v) => v.toLowerCase()),
+  password: z
+    .string({ error: "Informe a senha." })
+    .min(1, "Informe a senha."),
+});
+
+const positiveNumber = (label: string) =>
+  z.coerce
+    .number({ error: `${label} deve ser um número válido.` })
+    .finite(`${label} deve ser um número válido.`)
+    .positive(`${label} deve ser maior que zero.`);
+
+const nonNegativeNumber = (label: string) =>
+  z.coerce
+    .number({ error: `${label} deve ser um número válido.` })
+    .finite(`${label} deve ser um número válido.`)
+    .min(0, `${label} não pode ser negativo.`);
+
+const nullablePositiveNumber = (label: string) =>
+  z.preprocess(
+    (val) => (val === "" || val === undefined || val === null ? null : val),
+    positiveNumber(label).nullable()
+  );
+
+export const kitItemInputSchema = z.object({
+  componentProductId: z.coerce
+    .number({ error: "Selecione um produto componente." })
+    .int("Produto componente inválido.")
+    .positive("Produto componente inválido."),
+  quantity: z.coerce
+    .number({ error: "Quantidade deve ser um número inteiro." })
+    .int("Quantidade deve ser um número inteiro.")
+    .min(1, "A quantidade mínima por componente é 1.")
+    .max(9999, "Quantidade máxima por componente é 9999."),
+});
+
+const eanOptionalField = z.preprocess(
+  (val) => (val === null || val === undefined ? null : val),
+  z
+    .string({ error: "EAN inválido." })
+    .trim()
+    .max(32, "EAN deve ter no máximo 32 caracteres.")
+    .regex(
+      /^[0-9A-Za-z-]*$/,
+      "EAN deve conter apenas dígitos, letras ou hífen."
+    )
+    .transform((v) => (v.length > 0 ? v : null))
+    .nullable()
+);
+
+const productBaseShape = {
+  sku: z
+    .string({ error: "SKU é obrigatório." })
+    .trim()
+    .min(1, "SKU é obrigatório.")
+    .max(64, "SKU deve ter no máximo 64 caracteres."),
+  ean: eanOptionalField.optional(),
+  name: z
+    .string({ error: "Nome do produto é obrigatório." })
+    .trim()
+    .min(2, "Nome do produto deve ter pelo menos 2 caracteres.")
+    .max(160, "Nome do produto deve ter no máximo 160 caracteres."),
+  weight: positiveNumber("Peso (kg)"),
+  width: nullablePositiveNumber("Largura (cm)").optional(),
+  length: nullablePositiveNumber("Comprimento (cm)").optional(),
+  height: nullablePositiveNumber("Altura (cm)").optional(),
+  costPrice: nonNegativeNumber("Preço de custo (R$)").default(0),
+  isKit: z.boolean().default(false),
+  kitItems: z.array(kitItemInputSchema).default([]),
+};
+
+export const productSchema = z
+  .object(productBaseShape)
+  .superRefine((data, ctx) => {
+    if (data.isKit) {
+      if (data.kitItems.length === 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["kitItems"],
+          message: "Adicione pelo menos um produto componente ao kit.",
+        });
+      }
+      const seen = new Set<number>();
+      for (const item of data.kitItems) {
+        if (seen.has(item.componentProductId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["kitItems"],
+            message:
+              "Não repita o mesmo produto na composição do kit; ajuste a quantidade.",
+          });
+          break;
+        }
+        seen.add(item.componentProductId);
+      }
+    }
+  });
+
+export const productUpdateSchema = z
+  .object({
+    sku: productBaseShape.sku.optional(),
+    ean: productBaseShape.ean,
+    name: productBaseShape.name.optional(),
+    weight: productBaseShape.weight.optional(),
+    width: productBaseShape.width.optional(),
+    length: productBaseShape.length.optional(),
+    height: productBaseShape.height.optional(),
+    costPrice: productBaseShape.costPrice.optional(),
+    isKit: z.boolean().optional(),
+    kitItems: z.array(kitItemInputSchema).optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Informe ao menos um campo para atualização.",
+  })
+  .superRefine((data, ctx) => {
+    if (data.kitItems) {
+      if (data.isKit === true && data.kitItems.length === 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["kitItems"],
+          message: "Adicione pelo menos um produto componente ao kit.",
+        });
+      }
+      const seen = new Set<number>();
+      for (const item of data.kitItems) {
+        if (seen.has(item.componentProductId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["kitItems"],
+            message:
+              "Não repita o mesmo produto na composição do kit; ajuste a quantidade.",
+          });
+          break;
+        }
+        seen.add(item.componentProductId);
+      }
+    }
+  });
+
+export const optionalLogoDataUrlSchema = z
+  .string()
+  .trim()
+  .max(750_000, "A logomarca excede o tamanho máximo suportado (500 KB).")
+  .optional()
+  .nullable()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    return val && val.length > 0 ? val : null;
+  })
+  .refine(
+    (val) =>
+      val === undefined ||
+      val === null ||
+      /^data:image\/(png|jpeg|jpg|webp|svg\+xml|gif);base64,[A-Za-z0-9+/=]+$/.test(
+        val
+      ),
+    {
+      message:
+        "Formato de imagem inválido para a logomarca. Envie PNG, JPG, WebP, GIF ou SVG.",
+    }
+  );
+
+export const platformSchema = z.object({
+  name: z
+    .string({ error: "Nome da plataforma é obrigatório." })
+    .trim()
+    .min(2, "Nome da plataforma deve ter pelo menos 2 caracteres.")
+    .max(80, "Nome da plataforma deve ter no máximo 80 caracteres."),
+  slug: z
+    .string()
+    .trim()
+    .max(80, "Slug deve ter no máximo 80 caracteres.")
+    .optional()
+    .transform((val) => (val ? slugify(val) : undefined)),
+  color: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Cor deve estar no formato hexadecimal (#RRGGBB).")
+    .default("#4f46e5"),
+  logoDataUrl: optionalLogoDataUrlSchema.default(null),
+  commissionRate: z.coerce
+    .number({ error: "Comissão deve ser um número válido." })
+    .finite("Comissão deve ser um número válido.")
+    .min(0, "Comissão não pode ser negativa.")
+    .max(100, "Comissão não pode ultrapassar 100%.")
+    .default(0),
+  fixedFee: z.coerce
+    .number({ error: "Taxa fixa deve ser um número válido." })
+    .finite("Taxa fixa deve ser um número válido.")
+    .min(0, "Taxa fixa não pode ser negativa.")
+    .default(0),
+  notes: z
+    .string()
+    .trim()
+    .max(500, "Observações devem ter no máximo 500 caracteres.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  active: z.boolean().default(true),
+});
+
+export const platformUpdateSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Nome da plataforma deve ter pelo menos 2 caracteres.")
+    .max(80, "Nome da plataforma deve ter no máximo 80 caracteres.")
+    .optional(),
+  slug: z
+    .string()
+    .trim()
+    .max(80, "Slug deve ter no máximo 80 caracteres.")
+    .optional()
+    .transform((val) => (val ? slugify(val) : undefined)),
+  color: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Cor deve estar no formato hexadecimal (#RRGGBB).")
+    .optional(),
+  logoDataUrl: optionalLogoDataUrlSchema,
+  commissionRate: z.coerce
+    .number({ error: "Comissão deve ser um número válido." })
+    .finite("Comissão deve ser um número válido.")
+    .min(0, "Comissão não pode ser negativa.")
+    .max(100, "Comissão não pode ultrapassar 100%.")
+    .optional(),
+  fixedFee: z.coerce
+    .number({ error: "Taxa fixa deve ser um número válido." })
+    .finite("Taxa fixa deve ser um número válido.")
+    .min(0, "Taxa fixa não pode ser negativa.")
+    .optional(),
+  notes: z
+    .string()
+    .trim()
+    .max(500, "Observações devem ter no máximo 500 caracteres.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  active: z.boolean().optional(),
+});
+
+export const userCreateSchema = z.object({
+  name: z
+    .string({ error: "Nome é obrigatório." })
+    .trim()
+    .min(2, "Nome deve ter pelo menos 2 caracteres.")
+    .max(120, "Nome deve ter no máximo 120 caracteres."),
+  email: z
+    .string({ error: "E-mail é obrigatório." })
+    .trim()
+    .email("Informe um e-mail válido.")
+    .transform((v) => v.toLowerCase()),
+  password: z
+    .string({ error: "Senha é obrigatória." })
+    .min(8, "A senha deve ter pelo menos 8 caracteres.")
+    .max(128, "A senha deve ter no máximo 128 caracteres."),
+  roleId: z
+    .string({ error: "Perfil é obrigatório." })
+    .trim()
+    .min(1, "Selecione um perfil de acesso."),
+  active: z.boolean().default(true),
+});
+
+export const userUpdateSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Nome deve ter pelo menos 2 caracteres.")
+    .max(120, "Nome deve ter no máximo 120 caracteres.")
+    .optional(),
+  email: z
+    .string()
+    .trim()
+    .email("Informe um e-mail válido.")
+    .transform((v) => v.toLowerCase())
+    .optional(),
+  password: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .refine((v) => v === undefined || v.length >= 8, {
+      message: "A nova senha deve ter pelo menos 8 caracteres.",
+    }),
+  roleId: z.string().trim().min(1, "Selecione um perfil de acesso.").optional(),
+  active: z.boolean().optional(),
+});
+
+export const roleSchema = z.object({
+  name: z
+    .string({ error: "Nome do perfil é obrigatório." })
+    .trim()
+    .min(2, "Nome do perfil deve ter pelo menos 2 caracteres.")
+    .max(80, "Nome do perfil deve ter no máximo 80 caracteres."),
+  slug: z
+    .string()
+    .trim()
+    .max(80, "Slug deve ter no máximo 80 caracteres.")
+    .optional()
+    .transform((val) => (val ? slugify(val) : undefined)),
+  description: z
+    .string()
+    .trim()
+    .max(255, "Descrição deve ter no máximo 255 caracteres.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  permissionCodes: z.array(z.string().trim()).default([]),
+});
+
+const nullableNonNegative = (label: string) =>
+  z.preprocess(
+    (val) => (val === "" || val === undefined || val === null ? null : val),
+    z.coerce
+      .number({ error: `${label} deve ser um número válido.` })
+      .finite(`${label} deve ser um número válido.`)
+      .min(0, `${label} não pode ser negativo.`)
+      .nullable()
+  );
+
+export const shippingTableCreateSchema = z.object({
+  name: z
+    .string({ error: "Nome da tabela é obrigatório." })
+    .trim()
+    .min(2, "Nome da tabela deve ter pelo menos 2 caracteres.")
+    .max(120, "Nome da tabela deve ter no máximo 120 caracteres."),
+  slug: z
+    .string()
+    .trim()
+    .max(120, "Slug deve ter no máximo 120 caracteres.")
+    .optional()
+    .transform((val) => (val ? slugify(val) : undefined)),
+  description: z
+    .string()
+    .trim()
+    .max(500, "Descrição deve ter no máximo 500 caracteres.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  reputationLevel: z
+    .string()
+    .trim()
+    .max(120, "Nível de reputação deve ter no máximo 120 caracteres.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  shippingType: z
+    .string()
+    .trim()
+    .min(1, "Tipo de frete é obrigatório.")
+    .max(60)
+    .default("padrao"),
+  capHalfPriceBelow: nullableNonNegative("Teto de 50% abaixo de (R$)").default(
+    null
+  ),
+  minCost: nullableNonNegative("Frete mínimo (R$)").default(null),
+  freeShippingMandatoryFrom: nullableNonNegative(
+    "Frete grátis obrigatório a partir de (R$)"
+  ).default(null),
+  active: z.boolean().default(true),
+});
+
+export const shippingTableUpdateSchema = shippingTableCreateSchema
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Informe ao menos um campo para atualização.",
+  });
+
+export const shippingTableCopySchema = z.object({
+  sourceTableId: z.coerce
+    .number({ error: "Selecione a tabela de frete de origem." })
+    .int("Tabela de frete de origem inválida.")
+    .positive("Tabela de frete de origem inválida."),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Nome da tabela deve ter pelo menos 2 caracteres.")
+    .max(120, "Nome da tabela deve ter no máximo 120 caracteres.")
+    .optional(),
+  active: z.boolean().default(true),
+});
+
+export const shippingRuleSchema = z
+  .object({
+    weightMinKg: nonNegativeNumber("Peso mínimo (kg)"),
+    weightMaxKg: nullableNonNegative("Peso máximo (kg)"),
+    priceMin: nonNegativeNumber("Preço mínimo (R$)"),
+    priceMax: nullableNonNegative("Preço máximo (R$)"),
+    cost: nonNegativeNumber("Custo de frete (R$)"),
+  })
+  .refine(
+    (data) => data.weightMaxKg === null || data.weightMaxKg > data.weightMinKg,
+    {
+      message: "O peso máximo deve ser maior que o peso mínimo.",
+      path: ["weightMaxKg"],
+    }
+  )
+  .refine(
+    (data) => data.priceMax === null || data.priceMax >= data.priceMin,
+    {
+      message: "O preço máximo deve ser maior ou igual ao preço mínimo.",
+      path: ["priceMax"],
+    }
+  );
+
+export const shippingRuleUpdateSchema = z
+  .object({
+    weightMinKg: nonNegativeNumber("Peso mínimo (kg)").optional(),
+    weightMaxKg: nullableNonNegative("Peso máximo (kg)").optional(),
+    priceMin: nonNegativeNumber("Preço mínimo (R$)").optional(),
+    priceMax: nullableNonNegative("Preço máximo (R$)").optional(),
+    cost: nonNegativeNumber("Custo de frete (R$)").optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Informe ao menos um campo para atualização.",
+  });
+
+const nullableDateString = z.preprocess(
+  (val) => (val === "" || val === undefined || val === null ? null : val),
+  z
+    .string()
+    .trim()
+    .refine((v) => !Number.isNaN(Date.parse(v)), {
+      message: "Data inválida.",
+    })
+    .transform((v) => new Date(v))
+    .nullable()
+);
+
+export const specialNegotiationCreateSchema = z
+  .object({
+    productId: z.coerce
+      .number({ error: "Selecione um produto." })
+      .int("Produto inválido.")
+      .positive("Selecione um produto válido."),
+    purchasePrice: positiveNumber("Preço de compra (R$)"),
+    supplier: z
+      .string()
+      .trim()
+      .max(120, "Fornecedor deve ter no máximo 120 caracteres.")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    notes: z
+      .string()
+      .trim()
+      .max(500, "Observações devem ter no máximo 500 caracteres.")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    validFrom: nullableDateString.default(null),
+    validUntil: nullableDateString.default(null),
+    active: z.boolean().default(true),
+    deactivatePrevious: z.boolean().default(true),
+  })
+  .refine(
+    (data) =>
+      !data.validFrom ||
+      !data.validUntil ||
+      data.validUntil >= data.validFrom,
+    {
+      message: "A data final deve ser igual ou posterior à data inicial.",
+      path: ["validUntil"],
+    }
+  );
+
+export const specialNegotiationUpdateSchema = z
+  .object({
+    purchasePrice: positiveNumber("Preço de compra (R$)").optional(),
+    supplier: z
+      .string()
+      .trim()
+      .max(120, "Fornecedor deve ter no máximo 120 caracteres.")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    notes: z
+      .string()
+      .trim()
+      .max(500, "Observações devem ter no máximo 500 caracteres.")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    validFrom: nullableDateString.optional(),
+    validUntil: nullableDateString.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Informe ao menos um campo para atualização.",
+  });
+
+export const pricingSaveBatchSchema = z.object({
+  platformId: z.coerce
+    .number({ error: "Selecione uma plataforma." })
+    .int()
+    .positive("Plataforma inválida."),
+  shippingTableId: z
+    .preprocess(
+      (val) => (val === "" || val === undefined || val === null ? null : val),
+      z.coerce.number().int().positive().nullable()
+    )
+    .optional(),
+  items: z.array(
+    z.object({
+      productId: z.coerce.number().int().positive(),
+      salePrice: nonNegativeNumber("Valor de venda (R$)"),
+      customFreight: nullableNonNegative("Frete manual (R$)").optional(),
+      offerOptionalFreeShipping: z.boolean().default(false),
+    })
+  ),
+});
+
+export const pricingTableSaveSchema = z.object({
+  name: z
+    .string({ error: "Informe o nome da tabela de precificação." })
+    .trim()
+    .min(2, "O nome da tabela deve ter pelo menos 2 caracteres.")
+    .max(120, "O nome da tabela deve ter no máximo 120 caracteres."),
+  description: z
+    .string()
+    .trim()
+    .max(500, "A observação deve ter no máximo 500 caracteres.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  platformId: z.coerce
+    .number({ error: "Selecione uma plataforma." })
+    .int()
+    .positive("Plataforma inválida."),
+  shippingTableId: z
+    .preprocess(
+      (val) => (val === "" || val === undefined || val === null ? null : val),
+      z.coerce.number().int().positive().nullable()
+    )
+    .optional(),
+  tableTypeId: z
+    .preprocess(
+      (val) => (val === "" || val === undefined || val === null ? null : val),
+      z.coerce.number().int().positive().nullable()
+    )
+    .optional(),
+  pricingTypeId: z
+    .preprocess(
+      (val) => (val === "" || val === undefined || val === null ? null : val),
+      z.coerce.number().int().positive().nullable()
+    )
+    .optional(),
+  commissionRate: nonNegativeNumber("Comissão (%)").max(
+    100,
+    "Comissão deve estar entre 0% e 100%."
+  ),
+  fixedFee: nonNegativeNumber("Taxa fixa (R$)"),
+  taxRateOnCost: nonNegativeNumber("Imposto sobre custo (%)").max(
+    100,
+    "Imposto deve estar entre 0% e 100%."
+  ),
+  defaultFreight: nonNegativeNumber("Frete padrão (R$)"),
+  targetMargin: z.coerce
+    .number({ error: "Margem alvo (%) inválida." })
+    .finite("Margem alvo (%) inválida.")
+    .min(-100, "Margem alvo (%) inválida.")
+    .max(99.99, "Margem alvo (%) deve ser menor que 100%."),
+  enableOtherAdditions: z.boolean().default(false),
+  otherAdditionsType: z.enum(["fixed", "percent"]).default("fixed"),
+  defaultOtherAdditions: nonNegativeNumber("Outros acréscimos").default(0),
+  enableOtherDiscounts: z.boolean().default(false),
+  otherDiscountsType: z.enum(["fixed", "percent"]).default("fixed"),
+  defaultOtherDiscounts: nonNegativeNumber("Outros descontos").default(0),
+  syncPlatformPrices: z.boolean().default(true),
+  items: z.array(
+    z.object({
+      productId: z.coerce.number().int().positive(),
+      salePrice: nonNegativeNumber("Valor de venda (R$)"),
+      customFreight: nullableNonNegative("Frete manual (R$)").optional(),
+      offerOptionalFreeShipping: z.boolean().default(false),
+      otherAdditions: nullableNonNegative("Outros acréscimos").optional(),
+      otherDiscounts: nullableNonNegative("Outros descontos").optional(),
+    })
+  ),
+});
+
+export const pricingCategoryCreateSchema = z.object({
+  kind: z.enum(["table_type", "pricing_type"], {
+    error: "Informe o tipo de cadastro (Tipo de Tabela ou Tipo de Precificação).",
+  }),
+  name: z
+    .string({ error: "Informe o nome." })
+    .trim()
+    .min(2, "O nome deve ter pelo menos 2 caracteres.")
+    .max(80, "O nome deve ter no máximo 80 caracteres."),
+  active: z.boolean().default(true),
+});
+
+export const pricingCategoryUpdateSchema = z
+  .object({
+    kind: z.enum(["table_type", "pricing_type"], {
+      error:
+        "Informe o tipo de cadastro (Tipo de Tabela ou Tipo de Precificação).",
+    }),
+    name: z
+      .string({ error: "Informe o nome." })
+      .trim()
+      .min(2, "O nome deve ter pelo menos 2 caracteres.")
+      .max(80, "O nome deve ter no máximo 80 caracteres.")
+      .optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => data.name !== undefined || data.active !== undefined, {
+    message: "Informe ao menos o nome ou o status para atualização.",
+  });
+
+const hexColorSchema = (label: string) =>
+  z
+    .string({ error: `${label} é obrigatória.` })
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, `${label} deve estar no formato #RRGGBB.`)
+    .transform((v) => v.toLowerCase());
+
+export const companyBrandingSchema = z.object({
+  companyName: z
+    .string({ error: "Nome da empresa é obrigatório." })
+    .trim()
+    .min(2, "Nome da empresa deve ter pelo menos 2 caracteres.")
+    .max(80, "Nome da empresa deve ter no máximo 80 caracteres."),
+  companySubtitle: z
+    .string()
+    .trim()
+    .max(100, "Subtítulo deve ter no máximo 100 caracteres.")
+    .default("Plataformas & Catálogo"),
+  headerTitle: z
+    .string({ error: "Título do cabeçalho é obrigatório." })
+    .trim()
+    .min(2, "Título do cabeçalho deve ter pelo menos 2 caracteres.")
+    .max(120, "Título do cabeçalho deve ter no máximo 120 caracteres."),
+  logoDataUrl: optionalLogoDataUrlSchema.default(null),
+  primaryColor: hexColorSchema("Cor principal"),
+  sidebarBgColor: hexColorSchema("Cor de fundo do menu"),
+  sidebarTextColor: hexColorSchema("Cor de texto do menu"),
+  accentColor: hexColorSchema("Cor de destaque"),
+  loginBgFrom: hexColorSchema("Cor inicial do login"),
+  loginBgTo: hexColorSchema("Cor final do login"),
+});
