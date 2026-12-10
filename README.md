@@ -56,7 +56,7 @@ Acesse `http://localhost:3030`.
 - **Docker em Produção**: Utilize [Dockerfile](Dockerfile), [docker-compose.prod.yml](docker-compose.prod.yml), [.env.production.example](.env.production.example) e os scripts em `deploy/` seguindo o guia [DEPLOY_DOCKER.md](DEPLOY_DOCKER.md).
 - **GitHub Actions**:
   - [CI](.github/workflows/ci.yml): executa `eslint`, `tsc --noEmit`, `npm test` e `next build` em cada push/PR na branch `main`.
-  - [Docker Publish](.github/workflows/docker-publish.yml): compila e publica automaticamente imagem multi-arch (`linux/amd64` e `linux/arm64`) no **GitHub Container Registry (GHCR)** ao fazer push na `main` ou tags `v*.*.*`.
+  - [Docker Publish](.github/workflows/docker-publish.yml): compila e publica automaticamente imagem multi-arch (`linux/amd64` e `linux/arm64`) diretamente no **Docker Hub** ao fazer push na `main` ou tags `v*.*.*` (requer os secrets `DOCKERHUB_USERNAME` e `DOCKERHUB_TOKEN`).
 
 ---
 

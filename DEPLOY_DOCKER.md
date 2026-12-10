@@ -65,15 +65,15 @@ Executa o PostgreSQL, aplica o schema (`prisma db push`), cria o seed inicial (`
 ./deploy/deploy.sh --seed
 ```
 
-### Opção B — Puxar a imagem pronta do GitHub Container Registry (GHCR)
+### Opção B — Puxar a imagem pronta do Docker Hub
 
-O workflow [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml) publica automaticamente a imagem multi-arch em `ghcr.io/SEU_USUARIO/SEU_REPO:latest` a cada push na branch `main`.
+O workflow [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml) publica automaticamente a imagem multi-arch no **Docker Hub** (`SEU_DOCKER_ID/precificacao-plataformas:latest`) a cada push na branch `main` (requer os secrets `DOCKERHUB_USERNAME` e `DOCKERHUB_TOKEN` no GitHub Actions).
 
 1. No `.env.production`, descomente e preencha:
    ```env
-   APP_IMAGE=ghcr.io/SEU_USUARIO/SEU_REPO:latest
+   APP_IMAGE=SEU_DOCKER_ID/precificacao-plataformas:latest
    ```
-2. Suba o banco, inicialize schema/seed e baixe a imagem do GHCR:
+2. Suba o banco, inicialize schema/seed e baixe a imagem do Docker Hub:
    ```bash
    docker compose -f docker-compose.prod.yml --env-file .env.production up -d postgres
    RUN_SEED=true docker compose -f docker-compose.prod.yml --env-file .env.production --profile tools run --rm --build db-init
