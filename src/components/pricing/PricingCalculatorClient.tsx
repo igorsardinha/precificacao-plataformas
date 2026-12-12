@@ -23,6 +23,10 @@ import {
 import Link from "next/link";
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  ColumnVisibilityMenu,
+  useColumnVisibility,
+} from "@/components/ui/ColumnVisibilityMenu";
 import { IconHintButton } from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
@@ -55,7 +59,52 @@ import {
   type PricingCalculationMode,
   type SystemParametersDTO,
 } from "@/lib/system-parameters-shared";
+import type { ColumnDefinition } from "@/lib/table-columns";
 import { calculateVolumetricWeight } from "@/lib/validators";
+
+type CalculatorColumnId =
+  | "sku"
+  | "item"
+  | "brand"
+  | "weight"
+  | "cost"
+  | "salePrice"
+  | "competitorPrice"
+  | "fee"
+  | "freight"
+  | "otherAdditions"
+  | "otherDiscounts"
+  | "taxOnCost"
+  | "grossProfit"
+  | "netProfit"
+  | "profitMargin"
+  | "markup";
+
+const CALCULATOR_TABLE_COLUMNS: readonly ColumnDefinition<CalculatorColumnId>[] =
+  [
+    { id: "sku", label: "SKU", defaultVisible: true },
+    { id: "item", label: "ITEM", defaultVisible: true },
+    { id: "brand", label: "Marca", defaultVisible: false },
+    { id: "weight", label: "Peso consid. (kg)", defaultVisible: false },
+    { id: "cost", label: "CUSTO", defaultVisible: true },
+    { id: "salePrice", label: "Valor VENDA", defaultVisible: true },
+    { id: "competitorPrice", label: "Concorrente", defaultVisible: false },
+    { id: "fee", label: "TAXA", defaultVisible: true },
+    { id: "freight", label: "FRETE", defaultVisible: true },
+    { id: "otherAdditions", label: "OUTROS ACRÉSC.", defaultVisible: true },
+    { id: "otherDiscounts", label: "OUTROS DESC.", defaultVisible: true },
+    { id: "taxOnCost", label: "Imposto s/ Custo", defaultVisible: false },
+    {
+      id: "grossProfit",
+      label: "L. BRUTO (Pré impostos)",
+      defaultVisible: true,
+    },
+    { id: "netProfit", label: "LUCRO LÍQ.", defaultVisible: true },
+    { id: "profitMargin", label: "% LUCRO", defaultVisible: true },
+    { id: "markup", label: "MARKUP", defaultVisible: true },
+  ];
+
+const CALCULATOR_COLUMNS_STORAGE_KEY = "precificahub:columns:calculator:v1";
 
 export interface PlatformWithShippingDTO extends PlatformDTO {
   shippingTables: ShippingTableDTO[];
@@ -313,6 +362,16 @@ export function PricingCalculatorClient({
   const [calcPage, setCalcPage] = useState(1);
   const [calcPageSize, setCalcPageSize] = useState(
     systemParameters.defaultPageSize
+  );
+  const {
+    visibleSet: visibleColumns,
+    isVisible: isColVisible,
+    toggleColumn,
+    showAll: showAllColumns,
+    resetDefaults: resetDefaultColumns,
+  } = useColumnVisibility(
+    CALCULATOR_COLUMNS_STORAGE_KEY,
+    CALCULATOR_TABLE_COLUMNS
   );
   const [includedProductIds, setIncludedProductIds] = useState<number[]>(() => {
     const validIds = new Set(products.map((p) => p.id));
@@ -2316,6 +2375,24 @@ export function PricingCalculatorClient({
                 hintAlign="right"
               />
 
+              <ColumnVisibilityMenu
+                columns={CALCULATOR_TABLE_COLUMNS.filter((col) => {
+                  if (col.id === "otherAdditions" && !enableOtherAdditions) {
+                    return false;
+                  }
+                  if (col.id === "otherDiscounts" && !enableOtherDiscounts) {
+                    return false;
+                  }
+                  return true;
+                })}
+                visibleSet={visibleColumns}
+                onToggle={toggleColumn}
+                onShowAll={showAllColumns}
+                onResetDefaults={resetDefaultColumns}
+                hint="Escolher colunas da calculadora"
+                align="right"
+              />
+
               <p className="text-xs font-medium text-slate-500">
                 {calculatedRows.length} exibido(s)
               </p>
@@ -2346,28 +2423,60 @@ export function PricingCalculatorClient({
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-700">
-                  <th className="px-4 py-3">SKU</th>
-                  <th className="min-w-52 px-4 py-3">ITEM</th>
-                  <th className="px-4 py-3 text-right">CUSTO</th>
-                  <th className="min-w-40 px-4 py-3 text-right">Valor VENDA</th>
-                  <th className="px-4 py-3 text-right">TAXA</th>
-                  <th className="min-w-32 px-4 py-3 text-right">FRETE</th>
-                  {enableOtherAdditions ? (
+                  {isColVisible("sku") ? (
+                    <th className="px-4 py-3">SKU</th>
+                  ) : null}
+                  {isColVisible("item") ? (
+                    <th className="min-w-52 px-4 py-3">ITEM</th>
+                  ) : null}
+                  {isColVisible("brand") ? (
+                    <th className="px-4 py-3">MARCA</th>
+                  ) : null}
+                  {isColVisible("weight") ? (
+                    <th className="px-4 py-3 text-right">PESO (kg)</th>
+                  ) : null}
+                  {isColVisible("cost") ? (
+                    <th className="px-4 py-3 text-right">CUSTO</th>
+                  ) : null}
+                  {isColVisible("salePrice") ? (
+                    <th className="min-w-40 px-4 py-3 text-right">Valor VENDA</th>
+                  ) : null}
+                  {isColVisible("competitorPrice") ? (
+                    <th className="px-4 py-3 text-right">CONCORRENTE</th>
+                  ) : null}
+                  {isColVisible("fee") ? (
+                    <th className="px-4 py-3 text-right">TAXA</th>
+                  ) : null}
+                  {isColVisible("freight") ? (
+                    <th className="min-w-32 px-4 py-3 text-right">FRETE</th>
+                  ) : null}
+                  {enableOtherAdditions && isColVisible("otherAdditions") ? (
                     <th className="min-w-32 px-4 py-3 text-right">
                       OUTROS ACRÉSC.
                     </th>
                   ) : null}
-                  {enableOtherDiscounts ? (
+                  {enableOtherDiscounts && isColVisible("otherDiscounts") ? (
                     <th className="min-w-32 px-4 py-3 text-right">
                       OUTROS DESC.
                     </th>
                   ) : null}
-                  <th className="px-4 py-3 text-right">
-                    L. BRUTO (Pre impostos)
-                  </th>
-                  <th className="px-4 py-3 text-right">LUCRO LÍQ.</th>
-                  <th className="px-4 py-3 text-right">% LUCRO</th>
-                  <th className="px-4 py-3 text-right">MARKUP</th>
+                  {isColVisible("taxOnCost") ? (
+                    <th className="px-4 py-3 text-right">IMPOSTO s/ CUSTO</th>
+                  ) : null}
+                  {isColVisible("grossProfit") ? (
+                    <th className="px-4 py-3 text-right">
+                      L. BRUTO (Pre impostos)
+                    </th>
+                  ) : null}
+                  {isColVisible("netProfit") ? (
+                    <th className="px-4 py-3 text-right">LUCRO LÍQ.</th>
+                  ) : null}
+                  {isColVisible("profitMargin") ? (
+                    <th className="px-4 py-3 text-right">% LUCRO</th>
+                  ) : null}
+                  {isColVisible("markup") ? (
+                    <th className="px-4 py-3 text-right">MARKUP</th>
+                  ) : null}
                   <th className="w-12 px-3 py-3 text-center">
                     <span className="sr-only">Remover</span>
                   </th>
@@ -2403,130 +2512,179 @@ export function PricingCalculatorClient({
 
                   return (
                     <tr key={row.product.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-700">
-                        <span>{row.product.sku}</span>
-                        {row.product.ean ? (
-                          <span className="mt-0.5 block text-[10px] font-normal text-slate-500">
-                            EAN: {row.product.ean}
-                          </span>
-                        ) : null}
-                      </td>
-
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-medium text-slate-900">
-                            {row.product.name}
-                          </span>
-                          {row.product.isKit ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
-                              <Layers className="h-3 w-3" aria-hidden="true" />
-                              Kit
+                      {isColVisible("sku") ? (
+                        <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-700">
+                          <span>{row.product.sku}</span>
+                          {row.product.ean ? (
+                            <span className="mt-0.5 block text-[10px] font-normal text-slate-500">
+                              EAN: {row.product.ean}
                             </span>
                           ) : null}
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          Peso considerado: {row.consideredWeight.toFixed(3)} kg
-                          {row.product.brand ? ` • ${row.product.brand}` : ""}
-                        </p>
-                        {competitorPrice !== null ||
-                        minMarginPercent !== null ? (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {competitorPrice !== null ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSalePriceInputs((prev) => ({
-                                    ...prev,
-                                    [row.key]: competitorPrice.toFixed(2),
-                                  }))
-                                }
-                                title="Clique para igualar ao preço do concorrente"
-                                className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
-                                  aboveCompetitor
-                                    ? "bg-amber-100 text-amber-900 hover:bg-amber-200"
-                                    : "bg-sky-50 text-sky-700 hover:bg-sky-100"
-                                }`}
-                              >
-                                Concorrente: {formatCurrency(competitorPrice)}
-                                {aboveCompetitor
-                                  ? ` (+${competitorDiffPct.toFixed(1)}%)`
-                                  : ""}
-                              </button>
-                            ) : null}
-                            {minMarginPercent !== null ? (
-                              <span
-                                className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                                  belowMinMargin
-                                    ? "bg-rose-100 text-rose-800"
-                                    : "bg-slate-100 text-slate-600"
-                                }`}
-                              >
-                                Margem mín.: {minMarginPercent.toFixed(1)}%
+                        </td>
+                      ) : null}
+
+                      {isColVisible("item") ? (
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-slate-900">
+                              {row.product.name}
+                            </span>
+                            {row.product.isKit ? (
+                              <span className="inline-flex items-center gap-1 rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                                <Layers className="h-3 w-3" aria-hidden="true" />
+                                Kit
                               </span>
                             ) : null}
                           </div>
-                        ) : null}
-                      </td>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            Peso considerado: {row.consideredWeight.toFixed(3)} kg
+                            {row.product.brand ? ` • ${row.product.brand}` : ""}
+                          </p>
+                          {competitorPrice !== null ||
+                          minMarginPercent !== null ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {competitorPrice !== null ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSalePriceInputs((prev) => ({
+                                      ...prev,
+                                      [row.key]: competitorPrice.toFixed(2),
+                                    }))
+                                  }
+                                  title="Clique para igualar ao preço do concorrente"
+                                  className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                                    aboveCompetitor
+                                      ? "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                                      : "bg-sky-50 text-sky-700 hover:bg-sky-100"
+                                  }`}
+                                >
+                                  Concorrente: {formatCurrency(competitorPrice)}
+                                  {aboveCompetitor
+                                    ? ` (+${competitorDiffPct.toFixed(1)}%)`
+                                    : ""}
+                                </button>
+                              ) : null}
+                              {minMarginPercent !== null ? (
+                                <span
+                                  className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                    belowMinMargin
+                                      ? "bg-rose-100 text-rose-800"
+                                      : "bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  Margem mín.: {minMarginPercent.toFixed(1)}%
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </td>
+                      ) : null}
 
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        <span className="font-medium text-slate-900">
-                          {formatCurrency(row.costPrice)}
-                        </span>
-                        {row.product.costSource === "negotiation" ? (
-                          <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700">
-                            Condição Comercial
+                      {isColVisible("brand") ? (
+                        <td className="px-4 py-3 text-xs text-slate-700">
+                          {row.product.brand ?? "—"}
+                        </td>
+                      ) : null}
+
+                      {isColVisible("weight") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-xs text-slate-700">
+                          {row.consideredWeight.toFixed(3)}
+                        </td>
+                      ) : null}
+
+                      {isColVisible("cost") ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <span className="font-medium text-slate-900">
+                            {formatCurrency(row.costPrice)}
                           </span>
-                        ) : row.product.costSource === "kit_components" ? (
-                          <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700">
-                            Condição (itens)
-                          </span>
-                        ) : null}
-                      </td>
+                          {row.product.costSource === "negotiation" ? (
+                            <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700">
+                              Condição Comercial
+                            </span>
+                          ) : row.product.costSource === "kit_components" ? (
+                            <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700">
+                              Condição (itens)
+                            </span>
+                          ) : null}
+                        </td>
+                      ) : null}
 
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          <label
-                            htmlFor={`sale-${row.product.id}`}
-                            className="sr-only"
-                          >
-                            Valor de venda para {row.product.sku}
-                          </label>
-                          <input
-                            id={`sale-${row.product.id}`}
-                            type="text"
-                            inputMode="decimal"
-                            value={row.rawSale}
-                            onChange={(e) =>
-                              setSalePriceInputs((prev) => ({
-                                ...prev,
-                                [row.key]: e.target.value,
-                              }))
-                            }
-                            placeholder="0.00"
-                            className="h-10 w-28 rounded-lg border border-slate-300 bg-white px-2.5 text-right text-sm font-semibold tabular-nums text-slate-900"
-                          />
-                          <IconHintButton
-                            onClick={() =>
-                              handleApplyTargetMarginSingle(row.product)
-                            }
-                            hint={`Sugerir preço (${formatPricingTargetLabel(
-                              pricingMode,
-                              targetMargin
-                            )})`}
-                            icon={
-                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                            }
-                            variant="indigo"
-                            size="sm"
-                          />
-                        </div>
-                      </td>
+                      {isColVisible("salePrice") ? (
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <label
+                              htmlFor={`sale-${row.product.id}`}
+                              className="sr-only"
+                            >
+                              Valor de venda para {row.product.sku}
+                            </label>
+                            <input
+                              id={`sale-${row.product.id}`}
+                              type="text"
+                              inputMode="decimal"
+                              value={row.rawSale}
+                              onChange={(e) =>
+                                setSalePriceInputs((prev) => ({
+                                  ...prev,
+                                  [row.key]: e.target.value,
+                                }))
+                              }
+                              placeholder="0.00"
+                              className="h-10 w-28 rounded-lg border border-slate-300 bg-white px-2.5 text-right text-sm font-semibold tabular-nums text-slate-900"
+                            />
+                            <IconHintButton
+                              onClick={() =>
+                                handleApplyTargetMarginSingle(row.product)
+                              }
+                              hint={`Sugerir preço (${formatPricingTargetLabel(
+                                pricingMode,
+                                targetMargin
+                              )})`}
+                              icon={
+                                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                              }
+                              variant="indigo"
+                              size="sm"
+                            />
+                          </div>
+                        </td>
+                      ) : null}
 
-                      <td className="px-4 py-3 text-right tabular-nums text-slate-700">
-                        {hasSale ? formatCurrency(row.feeValue) : "—"}
-                      </td>
+                      {isColVisible("competitorPrice") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-xs">
+                          {competitorPrice !== null ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSalePriceInputs((prev) => ({
+                                  ...prev,
+                                  [row.key]: competitorPrice.toFixed(2),
+                                }))
+                              }
+                              title="Clique para igualar ao preço do concorrente"
+                              className={`inline-flex rounded px-2 py-0.5 font-semibold transition ${
+                                aboveCompetitor
+                                  ? "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                                  : "bg-sky-50 text-sky-700 hover:bg-sky-100"
+                              }`}
+                            >
+                              {formatCurrency(competitorPrice)}
+                            </button>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      ) : null}
 
-                      <td className="px-4 py-3 text-right tabular-nums">
+                      {isColVisible("fee") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                          {hasSale ? formatCurrency(row.feeValue) : "—"}
+                        </td>
+                      ) : null}
+
+                      {isColVisible("freight") ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
                         {activeShippingTable ? (
                           <div className="space-y-1">
                             <span className="font-medium text-slate-800">
@@ -2599,9 +2757,10 @@ export function PricingCalculatorClient({
                             />
                           </div>
                         )}
-                      </td>
+                        </td>
+                      ) : null}
 
-                      {enableOtherAdditions ? (
+                      {enableOtherAdditions && isColVisible("otherAdditions") ? (
                         <td className="px-4 py-3 text-right tabular-nums">
                           <div className="inline-flex flex-col items-end">
                             <label
@@ -2638,7 +2797,7 @@ export function PricingCalculatorClient({
                         </td>
                       ) : null}
 
-                      {enableOtherDiscounts ? (
+                      {enableOtherDiscounts && isColVisible("otherDiscounts") ? (
                         <td className="px-4 py-3 text-right tabular-nums">
                           <div className="inline-flex flex-col items-end">
                             <label
@@ -2675,59 +2834,73 @@ export function PricingCalculatorClient({
                         </td>
                       ) : null}
 
-                      <td
-                        className={`px-4 py-3 text-right font-medium tabular-nums ${
-                          !hasSale
-                            ? "text-slate-400"
-                            : row.grossProfit < 0
-                              ? "text-red-600"
-                              : "text-slate-900"
-                        }`}
-                      >
-                        {hasSale ? formatCurrency(row.grossProfit) : "—"}
-                      </td>
+                      {isColVisible("taxOnCost") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                          {hasSale ? formatCurrency(row.taxOnCostValue) : "—"}
+                        </td>
+                      ) : null}
 
-                      <td
-                        className={`px-4 py-3 text-right font-semibold tabular-nums ${
-                          !hasSale
-                            ? "text-slate-400"
-                            : row.netProfit < 0
-                              ? "text-red-600"
-                              : "text-emerald-700"
-                        }`}
-                      >
-                        {hasSale ? formatCurrency(row.netProfit) : "—"}
-                      </td>
-
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${marginBadgeClass}`}
+                      {isColVisible("grossProfit") ? (
+                        <td
+                          className={`px-4 py-3 text-right font-medium tabular-nums ${
+                            !hasSale
+                              ? "text-slate-400"
+                              : row.grossProfit < 0
+                                ? "text-red-600"
+                                : "text-slate-900"
+                          }`}
                         >
-                          {hasSale
-                            ? `${row.profitMarginPercent.toFixed(2)}%`
-                            : "—"}
-                        </span>
-                        {belowMinMargin && minMarginPercent !== null ? (
-                          <span className="mt-1 block text-[10px] font-semibold text-rose-600">
-                            Abaixo de {minMarginPercent.toFixed(1)}%
-                          </span>
-                        ) : null}
-                      </td>
+                          {hasSale ? formatCurrency(row.grossProfit) : "—"}
+                        </td>
+                      ) : null}
 
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {hasSale ? (
-                          <div>
-                            <span className="text-xs font-semibold text-slate-800">
-                              {row.markupPercent.toFixed(1)}%
+                      {isColVisible("netProfit") ? (
+                        <td
+                          className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                            !hasSale
+                              ? "text-slate-400"
+                              : row.netProfit < 0
+                                ? "text-red-600"
+                                : "text-emerald-700"
+                          }`}
+                        >
+                          {hasSale ? formatCurrency(row.netProfit) : "—"}
+                        </td>
+                      ) : null}
+
+                      {isColVisible("profitMargin") ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${marginBadgeClass}`}
+                          >
+                            {hasSale
+                              ? `${row.profitMarginPercent.toFixed(2)}%`
+                              : "—"}
+                          </span>
+                          {belowMinMargin && minMarginPercent !== null ? (
+                            <span className="mt-1 block text-[10px] font-semibold text-rose-600">
+                              Abaixo de {minMarginPercent.toFixed(1)}%
                             </span>
-                            <span className="block text-[10px] text-slate-500">
-                              {row.markupFactor.toFixed(2)}x
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">—</span>
-                        )}
-                      </td>
+                          ) : null}
+                        </td>
+                      ) : null}
+
+                      {isColVisible("markup") ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {hasSale ? (
+                            <div>
+                              <span className="text-xs font-semibold text-slate-800">
+                                {row.markupPercent.toFixed(1)}%
+                              </span>
+                              <span className="block text-[10px] text-slate-500">
+                                {row.markupFactor.toFixed(2)}x
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </td>
+                      ) : null}
 
                       <td className="px-3 py-3 text-center">
                         <IconHintButton

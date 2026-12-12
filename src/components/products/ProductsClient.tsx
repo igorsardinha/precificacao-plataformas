@@ -20,6 +20,10 @@ import Link from "next/link";
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
+  ColumnVisibilityMenu,
+  useColumnVisibility,
+} from "@/components/ui/ColumnVisibilityMenu";
+import {
   IconHintButton,
   IconHintLink,
 } from "@/components/ui/IconActionButton";
@@ -31,7 +35,51 @@ import {
   DEFAULT_SYSTEM_PARAMETERS,
   type SystemParametersDTO,
 } from "@/lib/system-parameters-shared";
+import type { ColumnDefinition } from "@/lib/table-columns";
 import { calculateVolumetricWeight } from "@/lib/validators";
+
+type ProductColumnId =
+  | "id"
+  | "sku"
+  | "ean"
+  | "name"
+  | "brand"
+  | "category"
+  | "supplier"
+  | "weight"
+  | "width"
+  | "length"
+  | "height"
+  | "volumetric"
+  | "costPrice"
+  | "effectiveCostPrice"
+  | "competitorPrice"
+  | "minMarginPercent";
+
+const PRODUCT_TABLE_COLUMNS: readonly ColumnDefinition<ProductColumnId>[] = [
+  { id: "id", label: "ID", defaultVisible: true },
+  { id: "sku", label: "SKU", defaultVisible: true },
+  { id: "ean", label: "EAN", defaultVisible: true },
+  { id: "name", label: "Nome do Produto / Kit", defaultVisible: true },
+  { id: "brand", label: "Marca", defaultVisible: false },
+  { id: "category", label: "Categoria", defaultVisible: false },
+  { id: "supplier", label: "Fornecedor", defaultVisible: false },
+  { id: "weight", label: "Peso (kg)", defaultVisible: true },
+  { id: "width", label: "Largura (cm)", defaultVisible: true },
+  { id: "length", label: "Comprimento (cm)", defaultVisible: true },
+  { id: "height", label: "Altura (cm)", defaultVisible: true },
+  { id: "volumetric", label: "Peso Cubado (kg)", defaultVisible: true },
+  { id: "costPrice", label: "Custo Base", defaultVisible: true },
+  { id: "effectiveCostPrice", label: "Custo Aplicado", defaultVisible: true },
+  {
+    id: "competitorPrice",
+    label: "Preço Concorrente",
+    defaultVisible: false,
+  },
+  { id: "minMarginPercent", label: "Margem Mínima (%)", defaultVisible: false },
+];
+
+const PRODUCT_COLUMNS_STORAGE_KEY = "precificahub:columns:products:v1";
 
 interface ProductsClientProps {
   initialProducts: ProductDTO[];
@@ -210,6 +258,13 @@ export function ProductsClient({
   const [supplierFilter, setSupplierFilter] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(systemParameters.defaultPageSize);
+  const {
+    visibleSet: visibleColumns,
+    isVisible: isColVisible,
+    toggleColumn,
+    showAll: showAllColumns,
+    resetDefaults: resetDefaultColumns,
+  } = useColumnVisibility(PRODUCT_COLUMNS_STORAGE_KEY, PRODUCT_TABLE_COLUMNS);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductDTO | null>(null);
@@ -824,9 +879,19 @@ export function ProductsClient({
               </select>
             </div>
 
-            <p className="shrink-0 text-xs font-medium text-slate-500">
-              {filteredProducts.length} filtrado(s) de {products.length} item(ns)
-            </p>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <ColumnVisibilityMenu
+                columns={PRODUCT_TABLE_COLUMNS}
+                visibleSet={visibleColumns}
+                onToggle={toggleColumn}
+                onShowAll={showAllColumns}
+                onResetDefaults={resetDefaultColumns}
+                hint="Escolher colunas da tabela de produtos"
+              />
+              <p className="text-xs font-medium text-slate-500">
+                {filteredProducts.length} filtrado(s) de {products.length} item(ns)
+              </p>
+            </div>
           </div>
         </div>
 
@@ -849,24 +914,59 @@ export function ProductsClient({
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  <th className="px-4 py-3">ID</th>
-                  <th className="px-4 py-3">SKU</th>
-                  <th className="px-4 py-3">EAN</th>
-                  <th className="px-4 py-3">Nome do Produto / Kit</th>
-                  <th className="px-4 py-3 text-right">Peso (kg)</th>
-                  <th className="px-4 py-3 text-right">Largura (cm)</th>
-                  <th className="px-4 py-3 text-right">Comprimento (cm)</th>
-                  <th className="px-4 py-3 text-right">Altura (cm)</th>
-                  <th className="px-4 py-3 text-right">
-                    Peso Cubado (kg)
-                    {!systemParameters.useVolumetricWeight ? (
-                      <span className="mt-0.5 block text-[10px] font-normal normal-case text-slate-400">
-                        Desativado no global
-                      </span>
-                    ) : null}
-                  </th>
-                  <th className="px-4 py-3 text-right">Custo Base</th>
-                  <th className="px-4 py-3 text-right">Custo Aplicado</th>
+                  {isColVisible("id") ? <th className="px-4 py-3">ID</th> : null}
+                  {isColVisible("sku") ? (
+                    <th className="px-4 py-3">SKU</th>
+                  ) : null}
+                  {isColVisible("ean") ? (
+                    <th className="px-4 py-3">EAN</th>
+                  ) : null}
+                  {isColVisible("name") ? (
+                    <th className="px-4 py-3">Nome do Produto / Kit</th>
+                  ) : null}
+                  {isColVisible("brand") ? (
+                    <th className="px-4 py-3">Marca</th>
+                  ) : null}
+                  {isColVisible("category") ? (
+                    <th className="px-4 py-3">Categoria</th>
+                  ) : null}
+                  {isColVisible("supplier") ? (
+                    <th className="px-4 py-3">Fornecedor</th>
+                  ) : null}
+                  {isColVisible("weight") ? (
+                    <th className="px-4 py-3 text-right">Peso (kg)</th>
+                  ) : null}
+                  {isColVisible("width") ? (
+                    <th className="px-4 py-3 text-right">Largura (cm)</th>
+                  ) : null}
+                  {isColVisible("length") ? (
+                    <th className="px-4 py-3 text-right">Comprimento (cm)</th>
+                  ) : null}
+                  {isColVisible("height") ? (
+                    <th className="px-4 py-3 text-right">Altura (cm)</th>
+                  ) : null}
+                  {isColVisible("volumetric") ? (
+                    <th className="px-4 py-3 text-right">
+                      Peso Cubado (kg)
+                      {!systemParameters.useVolumetricWeight ? (
+                        <span className="mt-0.5 block text-[10px] font-normal normal-case text-slate-400">
+                          Desativado no global
+                        </span>
+                      ) : null}
+                    </th>
+                  ) : null}
+                  {isColVisible("costPrice") ? (
+                    <th className="px-4 py-3 text-right">Custo Base</th>
+                  ) : null}
+                  {isColVisible("effectiveCostPrice") ? (
+                    <th className="px-4 py-3 text-right">Custo Aplicado</th>
+                  ) : null}
+                  {isColVisible("competitorPrice") ? (
+                    <th className="px-4 py-3 text-right">Concorrente</th>
+                  ) : null}
+                  {isColVisible("minMarginPercent") ? (
+                    <th className="px-4 py-3 text-right">Margem Mín.</th>
+                  ) : null}
                   {canEdit || canDelete ? (
                     <th className="px-4 py-3 text-right">Ações</th>
                   ) : null}
@@ -886,130 +986,189 @@ export function ProductsClient({
                   );
                   return (
                     <tr key={product.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-mono text-xs text-slate-500">
-                        #{product.id}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-700">
-                        {product.sku}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-600">
-                        {product.ean ?? "—"}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-slate-900">
-                            {product.name}
-                          </span>
-                          {product.isKit ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
-                              <Layers className="h-3 w-3" aria-hidden="true" />
-                              Kit • {totalKitUnits} un.
+                      {isColVisible("id") ? (
+                        <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                          #{product.id}
+                        </td>
+                      ) : null}
+                      {isColVisible("sku") ? (
+                        <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-700">
+                          {product.sku}
+                        </td>
+                      ) : null}
+                      {isColVisible("ean") ? (
+                        <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                          {product.ean ?? "—"}
+                        </td>
+                      ) : null}
+                      {isColVisible("name") ? (
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-slate-900">
+                              {product.name}
                             </span>
-                          ) : (product.usedInKitsCount ?? 0) > 0 ? (
-                            <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                              Em {product.usedInKitsCount} kit(s)
-                            </span>
+                            {product.isKit ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                                <Layers className="h-3 w-3" aria-hidden="true" />
+                                Kit • {totalKitUnits} un.
+                              </span>
+                            ) : (product.usedInKitsCount ?? 0) > 0 ? (
+                              <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                                Em {product.usedInKitsCount} kit(s)
+                              </span>
+                            ) : null}
+                          </div>
+                          {product.brand || product.category || product.supplier ? (
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {[
+                                product.brand ? `Marca: ${product.brand}` : null,
+                                product.category
+                                  ? `Cat.: ${product.category}`
+                                  : null,
+                                product.supplier
+                                  ? `Forn.: ${product.supplier}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" • ")}
+                            </p>
                           ) : null}
-                        </div>
-                        {product.brand || product.category || product.supplier ? (
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            {[
-                              product.brand ? `Marca: ${product.brand}` : null,
-                              product.category ? `Cat.: ${product.category}` : null,
-                              product.supplier ? `Forn.: ${product.supplier}` : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" • ")}
-                          </p>
-                        ) : null}
-                        {product.competitorPrice !== null ||
-                        product.minMarginPercent !== null ? (
-                          <div className="mt-1 flex flex-wrap gap-1.5">
-                            {product.competitorPrice !== null ? (
-                              <span className="inline-flex rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
-                                Concorrente: R$ {product.competitorPrice.toFixed(2)}
-                              </span>
-                            ) : null}
-                            {product.minMarginPercent !== null ? (
-                              <span className="inline-flex rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                                Margem mín.: {product.minMarginPercent.toFixed(1)}%
-                              </span>
-                            ) : null}
-                          </div>
-                        ) : null}
-                        {product.isKit && product.kitItems.length > 0 ? (
-                          <p className="mt-1 text-xs text-slate-500">
-                            Composição:{" "}
-                            {product.kitItems
-                              .map(
-                                (item) =>
-                                  `${item.quantity}× ${item.component.sku}`
-                              )
-                              .join(" + ")}
-                          </p>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-slate-700">
-                        {product.weight.toFixed(3)}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-slate-700">
-                        {product.width !== null ? product.width.toFixed(2) : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-slate-700">
-                        {product.length !== null
-                          ? product.length.toFixed(2)
-                          : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-slate-700">
-                        {product.height !== null
-                          ? product.height.toFixed(2)
-                          : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-slate-500">
-                        {volumetric > 0 ? volumetric.toFixed(3) : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        <span
-                          className={
-                            product.costSource !== "base"
-                              ? "text-xs text-slate-400 line-through"
-                              : "text-slate-700"
-                          }
-                        >
-                          R$ {product.costPrice.toFixed(2)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {product.costSource === "negotiation" ? (
-                          <div className="inline-flex flex-col items-end">
-                            <span className="font-semibold text-emerald-700">
-                              R$ {product.effectiveCostPrice.toFixed(2)}
-                            </span>
-                            <Link
-                              href="/produtos/negociacoes"
-                              className="mt-0.5 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
-                            >
-                              Condição Comercial
-                            </Link>
-                          </div>
-                        ) : product.costSource === "kit_components" ? (
-                          <div className="inline-flex flex-col items-end">
-                            <span className="font-semibold text-emerald-700">
-                              R$ {product.effectiveCostPrice.toFixed(2)}
-                            </span>
-                            <Link
-                              href="/produtos/negociacoes"
-                              className="mt-0.5 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
-                            >
-                              Condição (itens)
-                            </Link>
-                          </div>
-                        ) : (
-                          <span className="font-medium text-slate-900">
-                            R$ {product.effectiveCostPrice.toFixed(2)}
+                          {product.competitorPrice !== null ||
+                          product.minMarginPercent !== null ? (
+                            <div className="mt-1 flex flex-wrap gap-1.5">
+                              {product.competitorPrice !== null ? (
+                                <span className="inline-flex rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
+                                  Concorrente: R${" "}
+                                  {product.competitorPrice.toFixed(2)}
+                                </span>
+                              ) : null}
+                              {product.minMarginPercent !== null ? (
+                                <span className="inline-flex rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                  Margem mín.:{" "}
+                                  {product.minMarginPercent.toFixed(1)}%
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {product.isKit && product.kitItems.length > 0 ? (
+                            <p className="mt-1 text-xs text-slate-500">
+                              Composição:{" "}
+                              {product.kitItems
+                                .map(
+                                  (item) =>
+                                    `${item.quantity}× ${item.component.sku}`
+                                )
+                                .join(" + ")}
+                            </p>
+                          ) : null}
+                        </td>
+                      ) : null}
+                      {isColVisible("brand") ? (
+                        <td className="px-4 py-3 text-xs text-slate-700">
+                          {product.brand ?? "—"}
+                        </td>
+                      ) : null}
+                      {isColVisible("category") ? (
+                        <td className="px-4 py-3 text-xs text-slate-700">
+                          {product.category ?? "—"}
+                        </td>
+                      ) : null}
+                      {isColVisible("supplier") ? (
+                        <td className="px-4 py-3 text-xs text-slate-700">
+                          {product.supplier ?? "—"}
+                        </td>
+                      ) : null}
+                      {isColVisible("weight") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                          {product.weight.toFixed(3)}
+                        </td>
+                      ) : null}
+                      {isColVisible("width") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                          {product.width !== null
+                            ? product.width.toFixed(2)
+                            : "—"}
+                        </td>
+                      ) : null}
+                      {isColVisible("length") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                          {product.length !== null
+                            ? product.length.toFixed(2)
+                            : "—"}
+                        </td>
+                      ) : null}
+                      {isColVisible("height") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                          {product.height !== null
+                            ? product.height.toFixed(2)
+                            : "—"}
+                        </td>
+                      ) : null}
+                      {isColVisible("volumetric") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-500">
+                          {volumetric > 0 ? volumetric.toFixed(3) : "—"}
+                        </td>
+                      ) : null}
+                      {isColVisible("costPrice") ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <span
+                            className={
+                              product.costSource !== "base"
+                                ? "text-xs text-slate-400 line-through"
+                                : "text-slate-700"
+                            }
+                          >
+                            R$ {product.costPrice.toFixed(2)}
                           </span>
-                        )}
-                      </td>
+                        </td>
+                      ) : null}
+                      {isColVisible("effectiveCostPrice") ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {product.costSource === "negotiation" ? (
+                            <div className="inline-flex flex-col items-end">
+                              <span className="font-semibold text-emerald-700">
+                                R$ {product.effectiveCostPrice.toFixed(2)}
+                              </span>
+                              <Link
+                                href="/produtos/negociacoes"
+                                className="mt-0.5 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                Condição Comercial
+                              </Link>
+                            </div>
+                          ) : product.costSource === "kit_components" ? (
+                            <div className="inline-flex flex-col items-end">
+                              <span className="font-semibold text-emerald-700">
+                                R$ {product.effectiveCostPrice.toFixed(2)}
+                              </span>
+                              <Link
+                                href="/produtos/negociacoes"
+                                className="mt-0.5 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                Condição (itens)
+                              </Link>
+                            </div>
+                          ) : (
+                            <span className="font-medium text-slate-900">
+                              R$ {product.effectiveCostPrice.toFixed(2)}
+                            </span>
+                          )}
+                        </td>
+                      ) : null}
+                      {isColVisible("competitorPrice") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-xs text-sky-700">
+                          {product.competitorPrice !== null
+                            ? `R$ ${product.competitorPrice.toFixed(2)}`
+                            : "—"}
+                        </td>
+                      ) : null}
+                      {isColVisible("minMarginPercent") ? (
+                        <td className="px-4 py-3 text-right tabular-nums text-xs text-slate-700">
+                          {product.minMarginPercent !== null
+                            ? `${product.minMarginPercent.toFixed(1)}%`
+                            : "—"}
+                        </td>
+                      ) : null}
                       {canEdit || canDelete ? (
                         <td className="px-4 py-3 text-right">
                           <div className="inline-flex items-center gap-1.5">

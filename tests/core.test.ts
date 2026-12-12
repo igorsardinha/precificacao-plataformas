@@ -65,6 +65,11 @@ import {
   recalculatePricingTableItems,
 } from "../src/lib/pricing-table-health";
 import { buildSkuPlatformMatrix } from "../src/lib/comparison-matrix";
+import {
+  getDefaultVisibleColumnIds,
+  parseStoredColumnIds,
+  toggleColumnId,
+} from "../src/lib/table-columns";
 
 describe("Segurança de senha (scrypt)", () => {
   it("gera hashes distintos com salt único e valida corretamente", () => {
@@ -2499,5 +2504,58 @@ describe("Parâmetros do Sistema, Markup, Arredondamento e Controle de Peso Cuba
       items: [],
     });
     assert.equal(markupOver100.success, true);
+  });
+});
+
+describe("Seletor de Colunas Visíveis (Produtos e Calculadora)", () => {
+  const columns = [
+    { id: "sku", label: "SKU", defaultVisible: true },
+    { id: "name", label: "Nome", defaultVisible: true },
+    { id: "brand", label: "Marca", defaultVisible: false },
+    { id: "cost", label: "Custo", defaultVisible: true },
+  ] as const;
+
+  it("retorna colunas padrão ignorando ocultas por default", () => {
+    assert.deepEqual(getDefaultVisibleColumnIds(columns), [
+      "sku",
+      "name",
+      "cost",
+    ]);
+  });
+
+  it("faz parse seguro de localStorage preservando ordem canônica e fallback para JSON inválido/vazio", () => {
+    assert.deepEqual(parseStoredColumnIds(columns, null), [
+      "sku",
+      "name",
+      "cost",
+    ]);
+    assert.deepEqual(parseStoredColumnIds(columns, "{corrompido"), [
+      "sku",
+      "name",
+      "cost",
+    ]);
+    assert.deepEqual(parseStoredColumnIds(columns, "[]"), [
+      "sku",
+      "name",
+      "cost",
+    ]);
+    assert.deepEqual(
+      parseStoredColumnIds(
+        columns,
+        JSON.stringify(["brand", "inexistente", "sku", "brand"])
+      ),
+      ["sku", "brand"]
+    );
+  });
+
+  it("alterna colunas preservando ordem e impede ocultar a última coluna restante", () => {
+    const added = toggleColumnId(columns, ["sku", "name"], "brand");
+    assert.deepEqual(added, ["sku", "name", "brand"]);
+
+    const removed = toggleColumnId(columns, added, "name");
+    assert.deepEqual(removed, ["sku", "brand"]);
+
+    const blockedLast = toggleColumnId(columns, ["sku"], "sku");
+    assert.deepEqual(blockedLast, ["sku"]);
   });
 });
