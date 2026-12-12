@@ -10,6 +10,7 @@ import type {
   ProductPlatformPriceDTO,
   ShippingTableDTO,
 } from "./serializers";
+import type { VolumetricConfig } from "./system-parameters-shared";
 
 export interface SkuPlatformCellDTO {
   platformId: number;
@@ -21,6 +22,8 @@ export interface SkuPlatformCellDTO {
   feeValue: number;
   netProfit: number;
   profitMarginPercent: number;
+  markupPercent: number;
+  markupFactor: number;
   status: MarginHealthStatus | "unpriced";
   aboveCompetitor: boolean;
   competitorDiffValue: number | null;
@@ -63,6 +66,8 @@ export function buildSkuPlatformMatrix(input: {
   platforms: PlatformWithShippingDTO[];
   savedPrices: ProductPlatformPriceDTO[];
   lowMarginThreshold?: number;
+  defaultTaxRateOnCost?: number;
+  volumetricConfig?: VolumetricConfig;
   includeInactivePlatforms?: boolean;
 }): SkuPlatformMatrixResult {
   const lowMarginThreshold =
@@ -70,6 +75,12 @@ export function buildSkuPlatformMatrix(input: {
     Number.isFinite(input.lowMarginThreshold)
       ? Math.max(0, Math.min(100, input.lowMarginThreshold))
       : 15;
+  const defaultTaxRateOnCost =
+    input.defaultTaxRateOnCost !== undefined &&
+    Number.isFinite(input.defaultTaxRateOnCost)
+      ? Math.max(0, input.defaultTaxRateOnCost)
+      : 10;
+  const volumetricConfig = input.volumetricConfig;
 
   const targetPlatforms = input.includeInactivePlatforms
     ? input.platforms
@@ -122,6 +133,8 @@ export function buildSkuPlatformMatrix(input: {
           feeValue: 0,
           netProfit: 0,
           profitMarginPercent: 0,
+          markupPercent: 0,
+          markupFactor: 0,
           status: "unpriced",
           aboveCompetitor: false,
           competitorDiffValue: null,
@@ -141,6 +154,7 @@ export function buildSkuPlatformMatrix(input: {
         customFreight: saved.customFreight,
         offerOptionalFreeShipping: saved.offerOptionalFreeShipping,
         fallbackFreight: 0,
+        volumetricConfig,
       });
 
       const calc = calculatePricingRow({
@@ -149,7 +163,7 @@ export function buildSkuPlatformMatrix(input: {
         commissionRate: platform.commissionRate,
         fixedFee: platform.fixedFee,
         freight,
-        taxRateOnCost: 10,
+        taxRateOnCost: defaultTaxRateOnCost,
       });
 
       const status = classifyMargin(
@@ -207,6 +221,8 @@ export function buildSkuPlatformMatrix(input: {
         feeValue: calc.feeValue,
         netProfit: calc.netProfit,
         profitMarginPercent: calc.profitMarginPercent,
+        markupPercent: calc.markupPercent,
+        markupFactor: calc.markupFactor,
         status,
         aboveCompetitor,
         competitorDiffValue,

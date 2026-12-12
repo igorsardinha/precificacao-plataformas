@@ -14,16 +14,19 @@ export function slugify(text: string): string {
 }
 
 /**
- * Calcula peso cubado padrão em kg: (largura * comprimento * altura) / 6000.
+ * Calcula peso cubado padrão em kg: (largura * comprimento * altura) / divisor.
  */
 export function calculateVolumetricWeight(
   width?: number | null,
   length?: number | null,
-  height?: number | null
+  height?: number | null,
+  divisor = 6000
 ): number {
   const w = Number(width);
   const l = Number(length);
   const h = Number(height);
+  const safeDivisor =
+    Number.isFinite(divisor) && divisor > 0 ? divisor : 6000;
   if (
     !Number.isFinite(w) ||
     !Number.isFinite(l) ||
@@ -34,7 +37,7 @@ export function calculateVolumetricWeight(
   ) {
     return 0;
   }
-  return Number(((w * l * h) / 6000).toFixed(3));
+  return Number(((w * l * h) / safeDivisor).toFixed(3));
 }
 
 export const loginSchema = z.object({
@@ -433,6 +436,16 @@ export const shippingTableCreateSchema = z.object({
   freeShippingMandatoryFrom: nullableNonNegative(
     "Frete grátis obrigatório a partir de (R$)"
   ).default(null),
+  volumetricMode: z.enum(["global", "enabled", "disabled"]).default("global"),
+  volumetricDivisor: z.preprocess(
+    (val) => (val === "" || val === undefined || val === null ? null : val),
+    z.coerce
+      .number({ error: "Divisor de cubagem inválido." })
+      .int("Divisor de cubagem deve ser um número inteiro.")
+      .min(100, "Divisor de cubagem deve ser de no mínimo 100.")
+      .max(100000, "Divisor de cubagem deve ser no máximo 100.000.")
+      .nullable()
+  ).default(null),
   active: z.boolean().default(true),
 });
 
@@ -631,11 +644,14 @@ export const pricingTableSaveSchema = z.object({
     "Imposto deve estar entre 0% e 100%."
   ),
   defaultFreight: nonNegativeNumber("Frete padrão (R$)"),
+  pricingMode: z
+    .enum(["margin", "markup_net", "markup_factor"])
+    .default("margin"),
   targetMargin: z.coerce
-    .number({ error: "Margem alvo (%) inválida." })
-    .finite("Margem alvo (%) inválida.")
-    .min(-100, "Margem alvo (%) inválida.")
-    .max(99.99, "Margem alvo (%) deve ser menor que 100%."),
+    .number({ error: "Meta de precificação inválida." })
+    .finite("Meta de precificação inválida.")
+    .min(-100, "Meta não pode ser inferior a -100.")
+    .max(9999.99, "Meta não pode ultrapassar 9999,99."),
   enableOtherAdditions: z.boolean().default(false),
   otherAdditionsType: z.enum(["fixed", "percent"]).default("fixed"),
   defaultOtherAdditions: nonNegativeNumber("Outros acréscimos").default(0),
@@ -653,6 +669,21 @@ export const pricingTableSaveSchema = z.object({
       otherDiscounts: nullableNonNegative("Outros descontos").optional(),
     })
   ),
+}).superRefine((data, ctx) => {
+  if (data.pricingMode === "margin" && data.targetMargin >= 100) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["targetMargin"],
+      message: "Margem alvo (%) deve ser menor que 100%.",
+    });
+  }
+  if (data.pricingMode === "markup_factor" && data.targetMargin < 0.01) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["targetMargin"],
+      message: "O multiplicador de markup deve ser maior que zero (ex.: 1,50).",
+    });
+  }
 });
 
 export const pricingCategoryCreateSchema = z.object({
@@ -747,3 +778,55 @@ export const changePasswordSchema = z
       });
     }
   });
+
+export const systemParametersSchema = z.object({
+  useVolumetricWeight: z.boolean(),
+  volumetricDivisor: z.coerce
+    .number({ error: "Divisor de cubagem inválido." })
+    .int("Divisor de cubagem deve ser um número inteiro.")
+    .min(100, "Divisor de cubagem mínimo é 100.")
+    .max(100000, "Divisor de cubagem máximo é 100.000."),
+  defaultPricingMode: z.enum(["margin", "markup_net", "markup_factor"]),
+  defaultTaxRateOnCost: nonNegativeNumber("Imposto padrão sobre custo (%)").max(
+    100,
+    "Imposto padrão não pode ultrapassar 100%."
+  ),
+  defaultTargetMargin: z.coerce
+    .number({ error: "Margem padrão (%) inválida." })
+    .finite("Margem padrão (%) inválida.")
+    .min(-100, "Margem padrão (%) inválida.")
+    .max(99.99, "Margem padrão (%) deve ser menor que 100%."),
+  defaultTargetMarkup: z.coerce
+    .number({ error: "Markup líquido padrão (%) inválido." })
+    .finite("Markup líquido padrão (%) inválido.")
+    .min(-100, "Markup líquido padrão (%) não pode ser inferior a -100%.")
+    .max(9999.99, "Markup líquido padrão (%) máximo é 9999,99%."),
+  defaultTargetMarkupFactor: z.coerce
+    .number({ error: "Multiplicador padrão inválido." })
+    .finite("Multiplicador padrão inválido.")
+    .min(0.01, "Multiplicador padrão mínimo é 0,01x.")
+    .max(999.99, "Multiplicador padrão máximo é 999,99x."),
+  priceRoundingMode: z.enum([
+    "none",
+    "end_90",
+    "end_99",
+    "step_010",
+    "step_050",
+    "ceil_int",
+  ]),
+  lowMarginThreshold: nonNegativeNumber("Limite de margem baixa (%)").max(
+    100,
+    "Limite de margem baixa (%) máximo é 100%."
+  ),
+  negotiationExpiryWarningDays: z.coerce
+    .number({ error: "Dias de aviso inválido." })
+    .int("Informe um número inteiro de dias.")
+    .min(1, "Mínimo de 1 dia.")
+    .max(180, "Máximo de 180 dias."),
+  defaultPageSize: z.coerce
+    .number({ error: "Tamanho de página inválido." })
+    .int()
+    .refine((v) => [15, 25, 50, 100].includes(v), {
+      message: "Escolha 15, 25, 50 ou 100 itens por página.",
+    }),
+});

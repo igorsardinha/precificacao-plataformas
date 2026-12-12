@@ -89,6 +89,8 @@ export async function POST(request: Request, context: RouteContext) {
             capHalfPriceBelow: sourceTable.capHalfPriceBelow,
             minCost: sourceTable.minCost,
             freeShippingMandatoryFrom: sourceTable.freeShippingMandatoryFrom,
+            volumetricMode: sourceTable.volumetricMode,
+            volumetricDivisor: sourceTable.volumetricDivisor,
             active: data.active,
           },
           select: { id: true },

@@ -21,6 +21,7 @@ import {
   shippingTableCreateSchema,
   slugify,
   specialNegotiationCreateSchema,
+  systemParametersSchema,
   userCreateSchema,
 } from "../src/lib/validators";
 import { buildMercadoLivreSeedTables } from "../src/lib/mercadolivre-shipping-data";
@@ -39,7 +40,12 @@ import {
 } from "../src/lib/shipping";
 import { calculateKitTotals, suggestKitSku } from "../src/lib/kits";
 import { resolveProductCost } from "../src/lib/product-cost";
-import { calculatePricingRow, suggestSalePriceForMargin } from "../src/lib/pricing";
+import {
+  applyPriceRounding,
+  calculatePricingRow,
+  suggestSalePrice,
+  suggestSalePriceForMargin,
+} from "../src/lib/pricing";
 import { buildManagerReport } from "../src/lib/manager-reports";
 import { chunkArray } from "../src/lib/db-batch";
 import {
@@ -1257,6 +1263,7 @@ describe("Relatórios do Gestor e Indicadores do Dashboard", () => {
         fixedFee: 6,
         taxRateOnCost: 10,
         defaultFreight: 10,
+        pricingMode: "margin" as const,
         targetMargin: 20,
         enableOtherAdditions: true,
         otherAdditionsType: "percent" as const,
@@ -1447,6 +1454,8 @@ describe("Relatórios do Gestor e Indicadores do Dashboard", () => {
         capHalfPriceBelow: mlStandardSeed.capHalfPriceBelow,
         minCost: mlStandardSeed.minCost,
         freeShippingMandatoryFrom: mlStandardSeed.freeShippingMandatoryFrom,
+        volumetricMode: "global" as const,
+        volumetricDivisor: null,
         active: true,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
@@ -1469,6 +1478,8 @@ describe("Relatórios do Gestor e Indicadores do Dashboard", () => {
         capHalfPriceBelow: mlOptionalSeed.capHalfPriceBelow,
         minCost: mlOptionalSeed.minCost,
         freeShippingMandatoryFrom: mlOptionalSeed.freeShippingMandatoryFrom,
+        volumetricMode: "global" as const,
+        volumetricDivisor: null,
         active: true,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
@@ -1725,6 +1736,7 @@ describe("Personalização da Empresa (Branding e Tema)", () => {
           fixedFee: 4,
           taxRateOnCost: 10,
           defaultFreight: 10,
+          pricingMode: "margin",
           targetMargin: 20,
           enableOtherAdditions: false,
           otherAdditionsType: "fixed",
@@ -2020,6 +2032,7 @@ describe("Taxonomia, Concorrência, Matriz Comparativa e Recálculo de Tabelas (
       fixedFee: 4,
       taxRateOnCost: 10,
       defaultFreight: 10,
+      pricingMode: "margin" as const,
       targetMargin: 20,
       enableOtherAdditions: false,
       otherAdditionsType: "fixed" as const,
@@ -2178,5 +2191,313 @@ describe("Taxonomia, Concorrência, Matriz Comparativa e Recálculo de Tabelas (
     assert.equal(items[0].id, "stale-pricing-tables");
     assert.equal(items[0].href, "/precificacao/tabelas?status=stale");
     assert.equal(items[0].count, 3);
+  });
+});
+
+describe("Parâmetros do Sistema, Markup, Arredondamento e Controle de Peso Cubado", () => {
+  it("calcula markupPercent e markupFactor corretamente em calculatePricingRow", () => {
+    const calc = calculatePricingRow({
+      costPrice: 50,
+      salePrice: 120,
+      commissionRate: 15,
+      fixedFee: 5,
+      freight: 12,
+      taxRateOnCost: 10,
+    });
+
+    // Taxa = 120*0.15 + 5 = 23; Bruto = 120 - 50 - 23 - 12 = 35; Imposto = 5; Líq = 30
+    assert.equal(calc.netProfit, 30);
+    assert.equal(calc.profitMarginPercent, 25);
+    assert.equal(calc.markupPercent, 60); // 30 / 50 = 60%
+    assert.equal(calc.markupFactor, 2.4); // 120 / 50 = 2.4x
+  });
+
+  it("sugere preço por Markup Líquido (>100% inclusive) com convergência de frete e por Multiplicador", () => {
+    const [mlStandard] = buildMercadoLivreSeedTables();
+    const mlRulesWithIds = mlStandard.rules.map((r, idx) => ({
+      id: idx + 1,
+      ...r,
+    }));
+
+    // Markup líquido de 120% sobre custo de R$ 40 (imposto 10%, comissão 12%, taxa fixa 6, frete tabela ML)
+    const suggestedNet = suggestSalePrice({
+      pricingMode: "markup_net",
+      costPrice: 40,
+      targetValue: 120,
+      commissionRate: 12,
+      fixedFee: 6,
+      taxRateOnCost: 10,
+      shippingTable: {
+        meta: mlStandard,
+        rules: mlRulesWithIds,
+        weightKg: 0.4,
+        widthCm: 15,
+        lengthCm: 15,
+        heightCm: 8,
+      },
+    });
+    assert.ok(suggestedNet !== null && suggestedNet > 79);
+
+    const resolvedLookup = findShippingCost(mlStandard, mlRulesWithIds, {
+      price: suggestedNet!,
+      weightKg: 0.4,
+      widthCm: 15,
+      lengthCm: 15,
+      heightCm: 8,
+    });
+    const check = calculatePricingRow({
+      costPrice: 40,
+      salePrice: suggestedNet!,
+      commissionRate: 12,
+      fixedFee: 6,
+      freight: resolvedLookup.finalCost ?? 0,
+      taxRateOnCost: 10,
+    });
+    assert.ok(Math.abs(check.markupPercent - 120) <= 0.15);
+
+    // Markup multiplicador 2.35x com arredondamento para ,90
+    const suggestedFactor = suggestSalePrice({
+      pricingMode: "markup_factor",
+      costPrice: 40,
+      targetValue: 2.35,
+      commissionRate: 12,
+      fixedFee: 6,
+      roundingMode: "end_90",
+    });
+    // 40 * 2.35 = 94.00 -> termina em ,90 => 94.90
+    assert.equal(suggestedFactor, 94.9);
+  });
+
+  it("aplica os 6 modos de arredondamento de preço sugerido", () => {
+    assert.equal(applyPriceRounding(84.37, "none"), 84.37);
+    assert.equal(applyPriceRounding(84.37, "end_90"), 84.9);
+    assert.equal(applyPriceRounding(84.95, "end_90"), 85.9);
+    assert.equal(applyPriceRounding(84.37, "end_99"), 84.99);
+    assert.equal(applyPriceRounding(84.37, "step_010"), 84.4);
+    assert.equal(applyPriceRounding(84.37, "step_050"), 84.5);
+    assert.equal(applyPriceRounding(84.37, "ceil_int"), 85);
+  });
+
+  it("respeita parâmetro global e exceção por tabela para peso cubado no cálculo de frete", () => {
+    // Produto leve (0.3 kg real), caixa grande (40x30x25 = 30.000 cm3 -> 5 kg no divisor 6000)
+    const metaBase = { capHalfPriceBelow: null };
+    const rules = [
+      { id: 1, weightMinKg: 0, weightMaxKg: 1, priceMin: 0, priceMax: null, cost: 15 },
+      { id: 2, weightMinKg: 4, weightMaxKg: 5, priceMin: 0, priceMax: null, cost: 35 },
+      { id: 3, weightMinKg: 5, weightMaxKg: 8, priceMin: 0, priceMax: null, cost: 42 },
+    ];
+
+    // 1. Global ativo (divisor 6000): cubado = 5 kg -> R$ 35
+    const globalEnabled = findShippingCost(metaBase, rules, {
+      price: 100,
+      weightKg: 0.3,
+      widthCm: 40,
+      lengthCm: 30,
+      heightCm: 25,
+      useVolumetricWeight: true,
+      volumetricDivisor: 6000,
+    });
+    assert.equal(globalEnabled.finalCost, 35);
+    assert.equal(globalEnabled.consideredWeightKg, 5);
+    assert.equal(globalEnabled.usedVolumetricWeight, true);
+
+    // 2. Global desativado: usa somente peso real 0.3 kg -> R$ 15
+    const globalDisabled = findShippingCost(metaBase, rules, {
+      price: 100,
+      weightKg: 0.3,
+      widthCm: 40,
+      lengthCm: 30,
+      heightCm: 25,
+      useVolumetricWeight: false,
+      volumetricDivisor: 6000,
+    });
+    assert.equal(globalDisabled.finalCost, 15);
+    assert.equal(globalDisabled.consideredWeightKg, 0.3);
+    assert.equal(globalDisabled.volumetricEnabled, false);
+    assert.equal(globalDisabled.usedVolumetricWeight, false);
+
+    // 3. Divisor global customizado 5000 (30000 / 5000 = 6 kg): cai na faixa 5..8 -> R$ 42
+    const customDivisor = findShippingCost(metaBase, rules, {
+      price: 100,
+      weightKg: 0.3,
+      widthCm: 40,
+      lengthCm: 30,
+      heightCm: 25,
+      useVolumetricWeight: true,
+      volumetricDivisor: 5000,
+    });
+    assert.equal(customDivisor.volumetricWeightKg, 6);
+    assert.equal(customDivisor.finalCost, 42);
+
+    // 4. Exceção na tabela: "enabled" vence global false; "disabled" vence global true
+    const tableForcesEnabled = findShippingCost(
+      { ...metaBase, volumetricMode: "enabled", volumetricDivisor: null },
+      rules,
+      {
+        price: 100,
+        weightKg: 0.3,
+        widthCm: 40,
+        lengthCm: 30,
+        heightCm: 25,
+        useVolumetricWeight: false,
+        volumetricDivisor: 6000,
+      }
+    );
+    assert.equal(tableForcesEnabled.finalCost, 35);
+    assert.equal(tableForcesEnabled.volumetricEnabled, true);
+
+    const tableForcesDisabled = findShippingCost(
+      { ...metaBase, volumetricMode: "disabled", volumetricDivisor: null },
+      rules,
+      {
+        price: 100,
+        weightKg: 0.3,
+        widthCm: 40,
+        lengthCm: 30,
+        heightCm: 25,
+        useVolumetricWeight: true,
+        volumetricDivisor: 6000,
+      }
+    );
+    assert.equal(tableForcesDisabled.finalCost, 15);
+    assert.equal(tableForcesDisabled.volumetricEnabled, false);
+  });
+
+  it("recalcula tabela salva em modo markup_net e markup_factor aplicando arredondamento", () => {
+    const productsMap = new Map([
+      [
+        1,
+        {
+          id: 1,
+          sku: "SKU-MKP",
+          ean: null,
+          name: "Produto Markup",
+          brand: null,
+          category: null,
+          supplier: null,
+          weight: 0.4,
+          width: null,
+          length: null,
+          height: null,
+          costPrice: 50,
+          competitorPrice: null,
+          minMarginPercent: null,
+          effectiveCostPrice: 50,
+          costSource: "base" as const,
+          isKit: false,
+          kitItems: [],
+          activeNegotiationPrice: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-12T00:00:00.000Z",
+        },
+      ],
+    ]);
+
+    const baseTable = {
+      id: 99,
+      name: "Tabela Markup",
+      description: null,
+      platformId: 1,
+      platform: { id: 1, name: "Shopee", slug: "shopee", color: "#ee4d2d" },
+      shippingTableId: null,
+      shippingTableName: null,
+      tableTypeId: null,
+      tableTypeName: null,
+      pricingTypeId: null,
+      pricingTypeName: null,
+      commissionRate: 15,
+      fixedFee: 5,
+      taxRateOnCost: 10,
+      defaultFreight: 12,
+      pricingMode: "markup_net" as const,
+      targetMargin: 120,
+      enableOtherAdditions: false,
+      otherAdditionsType: "fixed" as const,
+      defaultOtherAdditions: 0,
+      enableOtherDiscounts: false,
+      otherDiscountsType: "fixed" as const,
+      defaultOtherDiscounts: 0,
+      createdByName: "Admin",
+      itemCount: 1,
+      items: [
+        {
+          id: 1,
+          productId: 1,
+          salePrice: 90,
+          snapshotCostPrice: 30,
+          customFreight: 12,
+          offerOptionalFreeShipping: false,
+          otherAdditions: null,
+          otherDiscounts: null,
+        },
+      ],
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    };
+
+    const recalcNet = recalculatePricingTableItems({
+      table: baseTable,
+      productsById: productsMap,
+    });
+    const checkNet = calculatePricingRow({
+      costPrice: 50,
+      salePrice: recalcNet[0].salePrice,
+      commissionRate: 15,
+      fixedFee: 5,
+      freight: 12,
+      taxRateOnCost: 10,
+    });
+    assert.ok(Math.abs(checkNet.markupPercent - 120) <= 0.1);
+
+    const recalcFactor = recalculatePricingTableItems({
+      table: { ...baseTable, pricingMode: "markup_factor", targetMargin: 2.5 },
+      productsById: productsMap,
+      roundingMode: "end_99",
+    });
+    // 50 * 2.5 = 125.00 -> termina em ,99 => 125.99
+    assert.equal(recalcFactor[0].salePrice, 125.99);
+  });
+
+  it("valida systemParametersSchema e limites de pricingTableSaveSchema por modo", () => {
+    const validParams = systemParametersSchema.safeParse({
+      useVolumetricWeight: false,
+      volumetricDivisor: 5000,
+      defaultPricingMode: "markup_net",
+      defaultTaxRateOnCost: 12,
+      defaultTargetMargin: 20,
+      defaultTargetMarkup: 150,
+      defaultTargetMarkupFactor: 2.5,
+      priceRoundingMode: "end_90",
+      lowMarginThreshold: 15,
+      negotiationExpiryWarningDays: 10,
+      defaultPageSize: 50,
+    });
+    assert.equal(validParams.success, true);
+
+    const marginOver100 = pricingTableSaveSchema.safeParse({
+      name: "Teste Margem Inválida",
+      platformId: 1,
+      commissionRate: 10,
+      fixedFee: 2,
+      taxRateOnCost: 10,
+      defaultFreight: 10,
+      pricingMode: "margin",
+      targetMargin: 120,
+      items: [],
+    });
+    assert.equal(marginOver100.success, false);
+
+    const markupOver100 = pricingTableSaveSchema.safeParse({
+      name: "Teste Markup Válido",
+      platformId: 1,
+      commissionRate: 10,
+      fixedFee: 2,
+      taxRateOnCost: 10,
+      defaultFreight: 10,
+      pricingMode: "markup_net",
+      targetMargin: 120,
+      items: [],
+    });
+    assert.equal(markupOver100.success, true);
   });
 });

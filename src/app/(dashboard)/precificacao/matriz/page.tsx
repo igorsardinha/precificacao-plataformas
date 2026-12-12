@@ -10,6 +10,7 @@ import {
   serializeProductPlatformPrice,
   serializeShippingTable,
 } from "@/lib/serializers";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 export default async function MatrizComparativaPage() {
   const user = await getCurrentUser();
@@ -29,7 +30,8 @@ export default async function MatrizComparativaPage() {
     );
   }
 
-  const [productsRaw, platformsRaw, savedPricesRaw] = await Promise.all([
+  const [productsRaw, platformsRaw, savedPricesRaw, systemParameters] =
+    await Promise.all([
     prisma.product.findMany({
       orderBy: { id: "asc" },
       include: PRODUCT_FULL_INCLUDE,
@@ -51,6 +53,7 @@ export default async function MatrizComparativaPage() {
     prisma.productPlatformPrice.findMany({
       orderBy: { productId: "asc" },
     }),
+    getSystemParameters(),
   ]);
 
   return (
@@ -61,6 +64,7 @@ export default async function MatrizComparativaPage() {
         shippingTables: p.shippingTables.map(serializeShippingTable),
       }))}
       savedPrices={savedPricesRaw.map(serializeProductPlatformPrice)}
+      systemParameters={systemParameters}
       canExport={
         hasPermission(user.permissions, "calculator:export") ||
         hasPermission(user.permissions, "reports:export")

@@ -5,6 +5,7 @@ import { evaluatePricingTableStaleness } from "./pricing-table-health";
 import { prisma } from "./prisma";
 import { loadSerializedProductsMap } from "./product-queries";
 import { serializePricingTable } from "./serializers";
+import { getSystemParameters } from "./system-parameters";
 
 export type NotificationSeverity = "critical" | "warning" | "info";
 
@@ -24,6 +25,7 @@ export interface HeaderNotificationsInput {
   productsWithoutCostCount: number;
   lossPricesCount: number;
   stalePricingTablesCount?: number;
+  expiringDaysWindow?: number;
 }
 
 export function buildHeaderNotifications(
@@ -79,10 +81,11 @@ export function buildHeaderNotifications(
   }
 
   if (input.expiringSoonNegotiationsCount > 0) {
+    const daysWindow = input.expiringDaysWindow ?? 7;
     items.push({
       id: "expiring-negotiations",
       severity: "warning",
-      title: `${input.expiringSoonNegotiationsCount} condição(ões) vencendo em 7 dias`,
+      title: `${input.expiringSoonNegotiationsCount} condição(ões) vencendo em ${daysWindow} dia(s)`,
       description:
         "Renove ou ajuste os custos comerciais antes do vencimento.",
       href: "/produtos/negociacoes",
@@ -131,10 +134,13 @@ export async function getHeaderNotificationsForUser(
       canViewProducts &&
       canViewPlatforms;
 
+    const sysParams = await getSystemParameters();
+    const expiringDaysWindow = Math.max(1, sysParams.negotiationExpiryWarningDays);
+
     const todayStr = now.toISOString().slice(0, 10);
     const todayStart = new Date(`${todayStr}T00:00:00.000Z`);
-    const sevenDaysEnd = new Date(
-      todayStart.getTime() + 7 * 24 * 60 * 60 * 1000
+    const expiringEnd = new Date(
+      todayStart.getTime() + expiringDaysWindow * 24 * 60 * 60 * 1000
     );
 
     const [
@@ -157,7 +163,7 @@ export async function getHeaderNotificationsForUser(
         ? prisma.specialNegotiation.count({
             where: {
               active: true,
-              validUntil: { gte: todayStart, lte: sevenDaysEnd },
+              validUntil: { gte: todayStart, lte: expiringEnd },
             },
           })
         : Promise.resolve(0),
@@ -206,7 +212,7 @@ export async function getHeaderNotificationsForUser(
         commissionRate: Number(row.platform.commissionRate),
         fixedFee: Number(row.platform.fixedFee),
         freight: Number(row.customFreight ?? 0),
-        taxRateOnCost: 10,
+        taxRateOnCost: sysParams.defaultTaxRateOnCost,
       });
       if (calc.netProfit < 0) {
         lossPricesCount += 1;
@@ -215,9 +221,18 @@ export async function getHeaderNotificationsForUser(
 
     let stalePricingTablesCount = 0;
     if (canViewTables && pricingTablesRaw.length > 0) {
+      const volumetricConfig = {
+        useVolumetricWeight: sysParams.useVolumetricWeight,
+        volumetricDivisor: sysParams.volumetricDivisor,
+      };
       for (const rawTable of pricingTablesRaw) {
         const dto = serializePricingTable(rawTable);
-        const staleness = evaluatePricingTableStaleness(dto, productsMap);
+        const staleness = evaluatePricingTableStaleness(
+          dto,
+          productsMap,
+          undefined,
+          volumetricConfig
+        );
         if (staleness.isStale) {
           stalePricingTablesCount += 1;
         }
@@ -231,6 +246,7 @@ export async function getHeaderNotificationsForUser(
       productsWithoutCostCount,
       lossPricesCount,
       stalePricingTablesCount,
+      expiringDaysWindow,
     });
   } catch (error) {
     console.error("Notifications lookup fallback:", error);

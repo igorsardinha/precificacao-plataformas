@@ -26,6 +26,8 @@ const exportRequestSchema = z.object({
       grossProfit: z.number(),
       netProfit: z.number(),
       profitMarginPercent: z.number(),
+      markupPercent: z.number().optional(),
+      markupFactor: z.number().optional(),
     })
   ),
 });
@@ -121,13 +123,26 @@ export async function POST(request: Request) {
     columns.push(
       { header: "L. BRUTO (Pre impostos)", key: "grossProfit", width: 24 },
       { header: "LUCRO LÍQ.", key: "netProfit", width: 15 },
-      { header: "% LUCRO", key: "profitMarginPercent", width: 13 }
+      { header: "% LUCRO", key: "profitMarginPercent", width: 13 },
+      { header: "MARKUP %", key: "markupPercent", width: 13 },
+      { header: "FATOR", key: "markupFactor", width: 11 }
     );
 
     sheet.columns = columns;
     sheet.getRow(1).font = { bold: true };
 
     for (const row of data.rows) {
+      const computedMarkupPercent =
+        row.markupPercent ??
+        (row.costPrice > 0 && row.salePrice > 0
+          ? (row.netProfit / row.costPrice) * 100
+          : 0);
+      const computedMarkupFactor =
+        row.markupFactor ??
+        (row.costPrice > 0 && row.salePrice > 0
+          ? row.salePrice / row.costPrice
+          : 0);
+
       sheet.addRow({
         sku: row.sku,
         name: row.name,
@@ -144,6 +159,8 @@ export async function POST(request: Request) {
         grossProfit: row.grossProfit,
         netProfit: row.netProfit,
         profitMarginPercent: row.profitMarginPercent / 100,
+        markupPercent: computedMarkupPercent / 100,
+        markupFactor: Number(computedMarkupFactor.toFixed(2)),
       });
     }
 
@@ -162,6 +179,8 @@ export async function POST(request: Request) {
       sheet.getColumn(colKey).numFmt = currencyFormat;
     }
     sheet.getColumn("profitMarginPercent").numFmt = "0.00%";
+    sheet.getColumn("markupPercent").numFmt = "0.00%";
+    sheet.getColumn("markupFactor").numFmt = '0.00"x"';
 
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
 

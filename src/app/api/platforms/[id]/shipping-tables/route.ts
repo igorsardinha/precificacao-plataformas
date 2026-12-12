@@ -106,6 +106,8 @@ export async function POST(request: Request, context: RouteContext) {
         capHalfPriceBelow: data.capHalfPriceBelow,
         minCost: data.minCost,
         freeShippingMandatoryFrom: data.freeShippingMandatoryFrom,
+        volumetricMode: data.volumetricMode,
+        volumetricDivisor: data.volumetricDivisor,
         active: data.active,
       },
       include: { rules: true },

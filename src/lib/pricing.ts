@@ -3,6 +3,11 @@ import {
   type ShippingRuleLike,
   type ShippingTableMetaLike,
 } from "./shipping";
+import type {
+  PriceRoundingMode,
+  PricingCalculationMode,
+  VolumetricConfig,
+} from "./system-parameters-shared";
 
 export type AdjustmentMode = "fixed" | "percent";
 
@@ -30,11 +35,12 @@ export interface PricingCalculationResult {
   taxOnCostValue: number;
   netProfit: number;
   profitMarginPercent: number;
+  markupPercent: number;
+  markupFactor: number;
 }
 
-export interface SuggestSalePriceInput {
+export interface SuggestSalePriceBaseInput {
   costPrice: number;
-  targetMarginPercent: number;
   commissionRate: number;
   fixedFee: number;
   taxRateOnCost?: number;
@@ -43,6 +49,8 @@ export interface SuggestSalePriceInput {
   otherDiscounts?: number;
   otherDiscountsType?: AdjustmentMode;
   fallbackFreight?: number;
+  roundingMode?: PriceRoundingMode;
+  volumetricConfig?: VolumetricConfig;
   resolveFreight?: (candidatePrice: number) => number | null;
   shippingTable?: {
     meta: ShippingTableMetaLike;
@@ -54,8 +62,46 @@ export interface SuggestSalePriceInput {
   } | null;
 }
 
+export interface SuggestSalePriceInput extends SuggestSalePriceBaseInput {
+  targetMarginPercent: number;
+}
+
+export interface SuggestSalePriceUnifiedInput extends SuggestSalePriceBaseInput {
+  pricingMode: PricingCalculationMode;
+  targetValue: number;
+}
+
 function round2(value: number): number {
   return Number((Math.round(value * 100) / 100).toFixed(2));
+}
+
+export function applyPriceRounding(
+  price: number,
+  mode: PriceRoundingMode = "none"
+): number {
+  if (!Number.isFinite(price) || price <= 0) {
+    return 0;
+  }
+
+  switch (mode) {
+    case "end_90": {
+      const base = Math.floor(price) + 0.9;
+      return round2(base + 0.0001 < price ? base + 1 : base);
+    }
+    case "end_99": {
+      const base = Math.floor(price) + 0.99;
+      return round2(base + 0.0001 < price ? base + 1 : base);
+    }
+    case "step_010":
+      return round2(Math.ceil((price - 1e-9) * 10) / 10);
+    case "step_050":
+      return round2(Math.ceil((price - 1e-9) * 2) / 2);
+    case "ceil_int":
+      return round2(Math.ceil(price - 1e-9));
+    case "none":
+    default:
+      return round2(price);
+  }
 }
 
 function resolveAdjustmentAmount(
@@ -75,7 +121,9 @@ function resolveAdjustmentAmount(
  * - Outros Acréscimos e Outros Descontos (em R$ ou % sobre Valor VENDA)
  * - L. BRUTO (Pré impostos) = Valor VENDA - Custo - Taxa - Frete - Acréscimos - Descontos
  * - LUCRO LÍQ. = L. BRUTO - (Custo * taxRateOnCost%) [padrão 10%]
- * - % LUCRO = (LUCRO LÍQ. / Valor VENDA) * 100
+ * - % LUCRO (Margem) = (LUCRO LÍQ. / Valor VENDA) * 100
+ * - MARKUP % = (LUCRO LÍQ. / Custo) * 100
+ * - FATOR MARKUP = Valor VENDA / Custo
  */
 export function calculatePricingRow(
   input: PricingCalculationInput
@@ -117,6 +165,10 @@ export function calculatePricingRow(
   const netProfit = round2(grossProfit - taxOnCostValue);
   const profitMarginPercent =
     salePrice > 0 ? round2((netProfit / salePrice) * 100) : 0;
+  const markupPercent =
+    costPrice > 0 && salePrice > 0 ? round2((netProfit / costPrice) * 100) : 0;
+  const markupFactor =
+    costPrice > 0 && salePrice > 0 ? round2(salePrice / costPrice) : 0;
 
   return {
     costPrice,
@@ -129,15 +181,19 @@ export function calculatePricingRow(
     taxOnCostValue,
     netProfit,
     profitMarginPercent,
+    markupPercent,
+    markupFactor,
   };
 }
 
 /**
- * Sugere o Valor de VENDA para atingir a margem líquida alvo (% LUCRO),
- * convergindo automaticamente com as faixas de preço da tabela de frete.
+ * Sugere o Valor de VENDA conforme o modo escolhido:
+ * - margin: atinge margem líquida (% LUCRO sobre Venda)
+ * - markup_net: atinge markup líquido (% de lucro líquido sobre Custo, cobrindo taxas/frete/imposto)
+ * - markup_factor: aplica multiplicador direto sobre o Custo (Custo * fator)
  */
-export function suggestSalePriceForMargin(
-  input: SuggestSalePriceInput
+export function suggestSalePrice(
+  input: SuggestSalePriceUnifiedInput
 ): number | null {
   const costPrice = Math.max(0, Number(input.costPrice) || 0);
   const commissionRate = Math.max(0, Number(input.commissionRate) || 0);
@@ -146,7 +202,17 @@ export function suggestSalePriceForMargin(
     input.taxRateOnCost !== undefined
       ? Math.max(0, Number(input.taxRateOnCost) || 0)
       : 10;
-  const targetMarginPercent = Number(input.targetMarginPercent) || 0;
+  const targetValue = Number(input.targetValue) || 0;
+  const roundingMode = input.roundingMode ?? "none";
+
+  if (input.pricingMode === "markup_factor") {
+    if (costPrice <= 0 || targetValue <= 0) {
+      return null;
+    }
+    const raw = round2(costPrice * targetValue);
+    const rounded = applyPriceRounding(raw, roundingMode);
+    return rounded > 0 ? rounded : null;
+  }
 
   const addAmt = Math.max(0, Number(input.otherAdditions) || 0);
   const addMode = input.otherAdditionsType ?? "fixed";
@@ -160,18 +226,30 @@ export function suggestSalePriceForMargin(
     (addMode === "fixed" ? addAmt : 0) + (discMode === "fixed" ? discAmt : 0);
 
   const denominator =
-    1 -
-    commissionRate / 100 -
-    extraPercentRate / 100 -
-    targetMarginPercent / 100;
+    input.pricingMode === "markup_net"
+      ? 1 - commissionRate / 100 - extraPercentRate / 100
+      : 1 -
+        commissionRate / 100 -
+        extraPercentRate / 100 -
+        targetValue / 100;
+
   if (denominator <= 0.0001) {
+    return null;
+  }
+
+  const costMultiplier =
+    input.pricingMode === "markup_net"
+      ? 1 + taxRateOnCost / 100 + targetValue / 100
+      : 1 + taxRateOnCost / 100;
+
+  if (costMultiplier <= 0 && fixedFee <= 0 && extraFixedValue <= 0) {
     return null;
   }
 
   let freight = Math.max(0, Number(input.fallbackFreight) || 0);
   const computeCandidate = (currentFreight: number) =>
     round2(
-      (costPrice * (1 + taxRateOnCost / 100) +
+      (costPrice * costMultiplier +
         fixedFee +
         currentFreight +
         extraFixedValue) /
@@ -197,6 +275,8 @@ export function suggestSalePriceForMargin(
             widthCm: input.shippingTable.widthCm,
             lengthCm: input.shippingTable.lengthCm,
             heightCm: input.shippingTable.heightCm,
+            useVolumetricWeight: input.volumetricConfig?.useVolumetricWeight,
+            volumetricDivisor: input.volumetricConfig?.volumetricDivisor,
           }
         );
 
@@ -214,5 +294,20 @@ export function suggestSalePriceForMargin(
     }
   }
 
-  return candidatePrice > 0 ? candidatePrice : null;
+  const finalPrice = applyPriceRounding(candidatePrice, roundingMode);
+  return finalPrice > 0 ? finalPrice : null;
+}
+
+/**
+ * Sugere o Valor de VENDA para atingir a margem líquida alvo (% LUCRO),
+ * convergindo automaticamente com as faixas de preço da tabela de frete.
+ */
+export function suggestSalePriceForMargin(
+  input: SuggestSalePriceInput
+): number | null {
+  return suggestSalePrice({
+    ...input,
+    pricingMode: "margin",
+    targetValue: input.targetMarginPercent,
+  });
 }

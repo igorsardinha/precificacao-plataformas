@@ -212,6 +212,7 @@ export async function PUT(request: Request, context: RouteContext) {
             fixedFee: data.fixedFee,
             taxRateOnCost: data.taxRateOnCost,
             defaultFreight: data.defaultFreight,
+            pricingMode: data.pricingMode,
             targetMargin: data.targetMargin,
             enableOtherAdditions: data.enableOtherAdditions,
             otherAdditionsType: data.otherAdditionsType,

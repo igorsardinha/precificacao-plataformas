@@ -1,3 +1,8 @@
+import {
+  normalizeVolumetricMode,
+  type VolumetricConfig,
+  type VolumetricMode,
+} from "./system-parameters-shared";
 import { calculateVolumetricWeight } from "./validators";
 
 export interface ShippingRuleLike {
@@ -13,6 +18,8 @@ export interface ShippingTableMetaLike {
   capHalfPriceBelow: number | null;
   minCost?: number | null;
   freeShippingMandatoryFrom?: number | null;
+  volumetricMode?: VolumetricMode | string;
+  volumetricDivisor?: number | null;
 }
 
 export interface ShippingLookupInput {
@@ -21,6 +28,8 @@ export interface ShippingLookupInput {
   widthCm?: number | null;
   lengthCm?: number | null;
   heightCm?: number | null;
+  useVolumetricWeight?: boolean;
+  volumetricDivisor?: number;
 }
 
 export type FreeShippingStatus =
@@ -40,9 +49,64 @@ export interface ShippingLookupResult {
   realWeightKg: number;
   volumetricWeightKg: number;
   consideredWeightKg: number;
+  volumetricEnabled: boolean;
+  volumetricDivisorUsed: number;
+  usedVolumetricWeight: boolean;
   price: number;
   weightRangeLabel: string | null;
   priceRangeLabel: string | null;
+}
+
+export function resolveEffectiveVolumetricConfig(
+  tableMeta?: Pick<
+    ShippingTableMetaLike,
+    "volumetricMode" | "volumetricDivisor"
+  > | null,
+  globalConfig?: Partial<VolumetricConfig> | null
+): {
+  useVolumetricWeight: boolean;
+  volumetricDivisor: number;
+  source: "table_enabled" | "table_disabled" | "global";
+} {
+  const mode = normalizeVolumetricMode(tableMeta?.volumetricMode);
+  const tableDivisor =
+    tableMeta?.volumetricDivisor !== null &&
+    tableMeta?.volumetricDivisor !== undefined &&
+    Number.isFinite(tableMeta.volumetricDivisor) &&
+    tableMeta.volumetricDivisor > 0
+      ? Math.round(tableMeta.volumetricDivisor)
+      : null;
+
+  const globalDivisor =
+    globalConfig?.volumetricDivisor !== undefined &&
+    Number.isFinite(globalConfig.volumetricDivisor) &&
+    globalConfig.volumetricDivisor > 0
+      ? Math.round(globalConfig.volumetricDivisor)
+      : 6000;
+
+  const volumetricDivisor = tableDivisor ?? globalDivisor;
+
+  if (mode === "enabled") {
+    return {
+      useVolumetricWeight: true,
+      volumetricDivisor,
+      source: "table_enabled",
+    };
+  }
+
+  if (mode === "disabled") {
+    return {
+      useVolumetricWeight: false,
+      volumetricDivisor,
+      source: "table_disabled",
+    };
+  }
+
+  return {
+    useVolumetricWeight: globalConfig?.useVolumetricWeight ?? true,
+    volumetricDivisor,
+    source: "global",
+  };
 }
 
 function formatNumberPtBr(value: number, maxDecimals = 3): string {
@@ -101,12 +165,26 @@ export function findShippingCost(
   const lengthCm = Number(input.lengthCm) || 0;
   const heightCm = Number(input.heightCm) || 0;
 
+  const effectiveVolumetric = resolveEffectiveVolumetricConfig(tableMeta, {
+    useVolumetricWeight: input.useVolumetricWeight,
+    volumetricDivisor: input.volumetricDivisor,
+  });
+
   const volumetricWeightKg =
     widthCm > 0 && lengthCm > 0 && heightCm > 0
-      ? calculateVolumetricWeight(widthCm, lengthCm, heightCm)
+      ? calculateVolumetricWeight(
+          widthCm,
+          lengthCm,
+          heightCm,
+          effectiveVolumetric.volumetricDivisor
+        )
       : 0;
 
-  const consideredWeightKg = Math.max(realWeightKg, volumetricWeightKg);
+  const consideredWeightKg = effectiveVolumetric.useVolumetricWeight
+    ? Math.max(realWeightKg, volumetricWeightKg)
+    : realWeightKg;
+  const usedVolumetricWeight =
+    effectiveVolumetric.useVolumetricWeight && volumetricWeightKg > realWeightKg;
   const roundedPrice = Math.max(
     0,
     Math.round((Number(input.price) || 0) * 100) / 100
@@ -147,6 +225,9 @@ export function findShippingCost(
       realWeightKg,
       volumetricWeightKg,
       consideredWeightKg,
+      volumetricEnabled: effectiveVolumetric.useVolumetricWeight,
+      volumetricDivisorUsed: effectiveVolumetric.volumetricDivisor,
+      usedVolumetricWeight,
       price: roundedPrice,
       weightRangeLabel: null,
       priceRangeLabel: null,
@@ -189,6 +270,9 @@ export function findShippingCost(
     realWeightKg,
     volumetricWeightKg,
     consideredWeightKg,
+    volumetricEnabled: effectiveVolumetric.useVolumetricWeight,
+    volumetricDivisorUsed: effectiveVolumetric.volumetricDivisor,
+    usedVolumetricWeight,
     price: roundedPrice,
     weightRangeLabel: formatWeightRange(
       matchedRule.weightMinKg,

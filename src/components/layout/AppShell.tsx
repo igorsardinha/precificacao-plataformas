@@ -20,6 +20,7 @@ import {
   RefreshCw,
   ScrollText,
   ShieldCheck,
+  SlidersHorizontal,
   Store,
   Table2,
   Tags,
@@ -50,6 +51,7 @@ interface NavItem {
     | "platforms"
     | "users"
     | "roles"
+    | "parameters"
     | "settings"
     | "audit";
 }
@@ -150,6 +152,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: "roles",
       },
       {
+        href: "/parametros",
+        label: "Parâmetros",
+        permissions: ["settings:view"],
+        icon: "parameters",
+      },
+      {
         href: "/configuracoes",
         label: "Personalização",
         permissions: ["settings:view"],
@@ -189,6 +197,8 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
       return <Users className="h-4 w-4" aria-hidden="true" />;
     case "roles":
       return <ShieldCheck className="h-4 w-4" aria-hidden="true" />;
+    case "parameters":
+      return <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />;
     case "settings":
       return <Palette className="h-4 w-4" aria-hidden="true" />;
     case "audit":

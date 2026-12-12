@@ -20,6 +20,7 @@ import type {
   PricingOptionDTO,
   PricingTableDTO,
 } from "@/lib/serializers";
+import { formatPricingTargetLabel } from "@/lib/system-parameters-shared";
 
 interface PricingTablesListClientProps {
   initialTables: PricingTableDTO[];
@@ -461,11 +462,19 @@ export function PricingTablesListClient({
                       </td>
 
                       <td className="px-4 py-3 align-top text-xs text-slate-600">
-                        <p>
-                          Comissão {table.commissionRate}% • Taxa{" "}
-                          {formatCurrency(table.fixedFee)} • Imposto{" "}
-                          {table.taxRateOnCost}% • Alvo {table.targetMargin}%
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                            {formatPricingTargetLabel(
+                              table.pricingMode,
+                              table.targetMargin
+                            )}
+                          </span>
+                          <span>
+                            Comissão {table.commissionRate}% • Taxa{" "}
+                            {formatCurrency(table.fixedFee)} • Imposto{" "}
+                            {table.taxRateOnCost}%
+                          </span>
+                        </div>
                         {table.enableOtherAdditions ||
                         table.enableOtherDiscounts ? (
                           <div className="mt-1 flex flex-wrap gap-1.5">

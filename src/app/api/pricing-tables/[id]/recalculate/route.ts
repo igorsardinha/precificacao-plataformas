@@ -15,6 +15,7 @@ import {
   serializePricingTable,
   serializeShippingTable,
 } from "@/lib/serializers";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -76,7 +77,7 @@ export async function POST(request: Request, context: RouteContext) {
     const tableDto = serializePricingTable(tableRaw);
     const productIds = tableDto.items.map((item) => item.productId);
 
-    const [productsMap, platformsRaw] = await Promise.all([
+    const [productsMap, platformsRaw, sysParams] = await Promise.all([
       productIds.length > 0
         ? loadSerializedProductsMap(productIds)
         : Promise.resolve(new Map()),
@@ -93,7 +94,13 @@ export async function POST(request: Request, context: RouteContext) {
           },
         },
       }),
+      getSystemParameters(),
     ]);
+
+    const volumetricConfig = {
+      useVolumetricWeight: sysParams.useVolumetricWeight,
+      volumetricDivisor: sysParams.volumetricDivisor,
+    };
 
     const platformsMap = new Map<number, PlatformWithShippingDTO>();
     for (const p of platformsRaw) {
@@ -107,6 +114,8 @@ export async function POST(request: Request, context: RouteContext) {
       table: tableDto,
       productsById: productsMap,
       platformsWithShipping: platformsMap,
+      volumetricConfig,
+      roundingMode: sysParams.priceRoundingMode,
     });
 
     const updatedPriceCount = recalculatedItems.filter(
@@ -180,7 +189,8 @@ export async function POST(request: Request, context: RouteContext) {
     const staleness = evaluatePricingTableStaleness(
       updatedTable,
       productsMap,
-      platformsMap
+      platformsMap,
+      volumetricConfig
     );
 
     await recordAuditLog({

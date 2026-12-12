@@ -15,6 +15,7 @@ import {
   serializePricingTable,
   serializeShippingTable,
 } from "@/lib/serializers";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 export default async function PricingTablesListPage({
   searchParams,
@@ -42,8 +43,14 @@ export default async function PricingTablesListPage({
   const initialStalenessFilter =
     status === "stale" || status === "fresh" ? status : "all";
 
-  const [pricingTablesRaw, platformsRaw, tableTypes, pricingTypes, productsMap] =
-    await Promise.all([
+  const [
+    pricingTablesRaw,
+    platformsRaw,
+    tableTypes,
+    pricingTypes,
+    productsMap,
+    systemParameters,
+  ] = await Promise.all([
       prisma.pricingTable.findMany({
         orderBy: { updatedAt: "desc" },
         include: {
@@ -93,6 +100,7 @@ export default async function PricingTablesListPage({
         include: { _count: { select: { pricingTables: true } } },
       }),
       loadSerializedProductsMap(),
+      getSystemParameters(),
     ]);
 
   const platformsWithShippingMap = new Map<number, PlatformWithShippingDTO>();
@@ -104,12 +112,17 @@ export default async function PricingTablesListPage({
   }
 
   const serializedTables = pricingTablesRaw.map(serializePricingTable);
+  const volumetricConfig = {
+    useVolumetricWeight: systemParameters.useVolumetricWeight,
+    volumetricDivisor: systemParameters.volumetricDivisor,
+  };
   const stalenessByTableId: Record<number, PricingTableStalenessDTO> = {};
   for (const table of serializedTables) {
     stalenessByTableId[table.id] = evaluatePricingTableStaleness(
       table,
       productsMap,
-      platformsWithShippingMap
+      platformsWithShippingMap,
+      volumetricConfig
     );
   }
 

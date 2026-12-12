@@ -1,6 +1,10 @@
 import { calculatePricingRow, type AdjustmentMode } from "./pricing";
 import { resolvePlatformShippingCost } from "./shipping";
 import type {
+  PricingCalculationMode,
+  VolumetricConfig,
+} from "./system-parameters-shared";
+import type {
   PlatformDTO,
   PricingTableDTO,
   ProductDTO,
@@ -55,6 +59,8 @@ export interface ProductPlatformReportRow {
   grossProfit: number;
   netProfit: number;
   profitMarginPercent: number;
+  markupPercent: number;
+  markupFactor: number;
   status: MarginHealthStatus;
 }
 
@@ -97,6 +103,7 @@ export interface PricingTableReportMetric {
   updatedAt: string;
   itemCount: number;
   pricedItemCount: number;
+  pricingMode: PricingCalculationMode;
   targetMargin: number;
   enableOtherAdditions: boolean;
   enableOtherDiscounts: boolean;
@@ -183,6 +190,8 @@ export interface BuildManagerReportInput {
   negotiations: SpecialNegotiationDTO[];
   lowMarginThreshold?: number;
   expiringDaysWindow?: number;
+  defaultTaxRateOnCost?: number;
+  volumetricConfig?: VolumetricConfig;
   now?: Date;
 }
 
@@ -220,6 +229,7 @@ export function resolveFreightValue(params: {
   customFreight: number | null;
   offerOptionalFreeShipping: boolean;
   fallbackFreight: number;
+  volumetricConfig?: VolumetricConfig;
 }): number {
   const {
     platform,
@@ -231,6 +241,7 @@ export function resolveFreightValue(params: {
     customFreight,
     offerOptionalFreeShipping,
     fallbackFreight,
+    volumetricConfig,
   } = params;
 
   if (customFreight !== null && customFreight !== undefined) {
@@ -292,6 +303,8 @@ export function resolveFreightValue(params: {
       widthCm: product.width,
       lengthCm: product.length,
       heightCm: product.height,
+      useVolumetricWeight: volumetricConfig?.useVolumetricWeight,
+      volumetricDivisor: volumetricConfig?.volumetricDivisor,
     },
   });
 
@@ -357,6 +370,11 @@ export function buildManagerReport(
     input.expiringDaysWindow !== undefined
       ? Math.max(1, Math.floor(input.expiringDaysWindow))
       : 15;
+  const defaultTaxRateOnCost =
+    input.defaultTaxRateOnCost !== undefined
+      ? Math.max(0, Number(input.defaultTaxRateOnCost) || 0)
+      : 10;
+  const volumetricConfig = input.volumetricConfig;
   const now = input.now ?? new Date();
   const todayStr = now.toISOString().slice(0, 10);
 
@@ -392,6 +410,7 @@ export function buildManagerReport(
       customFreight: saved.customFreight,
       offerOptionalFreeShipping: saved.offerOptionalFreeShipping,
       fallbackFreight: 0,
+      volumetricConfig,
     });
 
     const calc = calculatePricingRow({
@@ -400,7 +419,7 @@ export function buildManagerReport(
       commissionRate: platform.commissionRate,
       fixedFee: platform.fixedFee,
       freight,
-      taxRateOnCost: 10,
+      taxRateOnCost: defaultTaxRateOnCost,
     });
 
     const status = classifyMargin(
@@ -449,6 +468,8 @@ export function buildManagerReport(
       grossProfit: calc.grossProfit,
       netProfit: calc.netProfit,
       profitMarginPercent: calc.profitMarginPercent,
+      markupPercent: calc.markupPercent,
+      markupFactor: calc.markupFactor,
       status,
     });
   }
@@ -532,6 +553,7 @@ export function buildManagerReport(
           customFreight: item.customFreight,
           offerOptionalFreeShipping: item.offerOptionalFreeShipping,
           fallbackFreight: table.defaultFreight,
+          volumetricConfig,
         });
 
         const otherAdditions = table.enableOtherAdditions
@@ -598,6 +620,8 @@ export function buildManagerReport(
           grossProfit: calc.grossProfit,
           netProfit: calc.netProfit,
           profitMarginPercent: calc.profitMarginPercent,
+          markupPercent: calc.markupPercent,
+          markupFactor: calc.markupFactor,
           status,
         });
       }
@@ -625,6 +649,7 @@ export function buildManagerReport(
         updatedAt: table.updatedAt,
         itemCount: table.itemCount || table.items.length,
         pricedItemCount: tableRows.length,
+        pricingMode: table.pricingMode,
         targetMargin: table.targetMargin,
         enableOtherAdditions: table.enableOtherAdditions,
         enableOtherDiscounts: table.enableOtherDiscounts,

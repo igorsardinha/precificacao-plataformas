@@ -161,6 +161,8 @@ model ShippingTable {
   capHalfPriceBelow         Decimal?               @db.Decimal(10, 2)
   minCost                   Decimal?               @db.Decimal(10, 2)
   freeShippingMandatoryFrom Decimal?               @db.Decimal(10, 2)
+  volumetricMode            String                 @default("global")
+  volumetricDivisor         Int?
   active                    Boolean                @default(true)
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
@@ -241,6 +243,7 @@ model PricingTable {
   fixedFee        Decimal            @default(0) @db.Decimal(10, 2)
   taxRateOnCost   Decimal            @default(10) @db.Decimal(5, 2)
   defaultFreight        Decimal            @default(0) @db.Decimal(10, 2)
+  pricingMode           String             @default("margin")
   targetMargin          Decimal            @default(20) @db.Decimal(6, 2)
   enableOtherAdditions  Boolean            @default(false)
   otherAdditionsType    String             @default("fixed")
@@ -324,4 +327,20 @@ model LoginAttempt {
 
   @@index([blockedUntil])
   @@index([updatedAt])
+}
+
+model SystemParameters {
+  id                           Int      @id @default(1)
+  useVolumetricWeight          Boolean  @default(true)
+  volumetricDivisor            Int      @default(6000)
+  defaultPricingMode           String   @default("margin")
+  defaultTaxRateOnCost         Decimal  @default(10) @db.Decimal(5, 2)
+  defaultTargetMargin          Decimal  @default(20) @db.Decimal(6, 2)
+  defaultTargetMarkup          Decimal  @default(50) @db.Decimal(6, 2)
+  defaultTargetMarkupFactor    Decimal  @default(2.00) @db.Decimal(6, 2)
+  priceRoundingMode            String   @default("none")
+  lowMarginThreshold           Decimal  @default(15) @db.Decimal(5, 2)
+  negotiationExpiryWarningDays Int      @default(7)
+  defaultPageSize              Int      @default(25)
+  updatedAt                    DateTime @updatedAt
 }

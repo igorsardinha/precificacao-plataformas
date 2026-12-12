@@ -11,6 +11,7 @@ import {
   serializeProductPlatformPrice,
   serializeShippingTable,
 } from "@/lib/serializers";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 export default async function CalculadoraPage({
   searchParams,
@@ -49,6 +50,7 @@ export default async function CalculadoraPage({
     tableTypes,
     pricingTypes,
     loadedTable,
+    systemParameters,
   ] = await Promise.all([
       prisma.product.findMany({
       orderBy: { id: "asc" },
@@ -163,6 +165,7 @@ export default async function CalculadoraPage({
           },
         })
       : Promise.resolve(null),
+    getSystemParameters(),
   ]);
 
   return (
@@ -177,6 +180,7 @@ export default async function CalculadoraPage({
       initialTableTypes={tableTypes.map(serializePricingOption)}
       initialPricingTypes={pricingTypes.map(serializePricingOption)}
       initialLoadedTable={loadedTable ? serializePricingTable(loadedTable) : null}
+      systemParameters={systemParameters}
       canSave={hasAnyPermission(user.permissions, [
         "calculator:edit",
         "pricing_tables:create",

@@ -23,10 +23,15 @@ import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
 import { calculateKitTotals, suggestKitSku } from "@/lib/kits";
 import type { ProductDTO } from "@/lib/serializers";
+import {
+  DEFAULT_SYSTEM_PARAMETERS,
+  type SystemParametersDTO,
+} from "@/lib/system-parameters-shared";
 import { calculateVolumetricWeight } from "@/lib/validators";
 
 interface ProductsClientProps {
   initialProducts: ProductDTO[];
+  systemParameters?: SystemParametersDTO;
   canCreate: boolean;
   canEdit: boolean;
   canDelete: boolean;
@@ -186,6 +191,7 @@ function validateField(
 
 export function ProductsClient({
   initialProducts,
+  systemParameters = DEFAULT_SYSTEM_PARAMETERS,
   canCreate,
   canEdit,
   canDelete,
@@ -199,7 +205,7 @@ export function ProductsClient({
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [supplierFilter, setSupplierFilter] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(systemParameters.defaultPageSize);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductDTO | null>(null);
@@ -640,7 +646,8 @@ export function ProductsClient({
   const previewCubed = calculateVolumetricWeight(
     parseDecimalInput(form.width) || 0,
     parseDecimalInput(form.length) || 0,
-    parseDecimalInput(form.height) || 0
+    parseDecimalInput(form.height) || 0,
+    systemParameters.volumetricDivisor
   );
 
   const canConvertToKit =
@@ -843,7 +850,14 @@ export function ProductsClient({
                   <th className="px-4 py-3 text-right">Largura (cm)</th>
                   <th className="px-4 py-3 text-right">Comprimento (cm)</th>
                   <th className="px-4 py-3 text-right">Altura (cm)</th>
-                  <th className="px-4 py-3 text-right">Peso Cubado (kg)</th>
+                  <th className="px-4 py-3 text-right">
+                    Peso Cubado (kg)
+                    {!systemParameters.useVolumetricWeight ? (
+                      <span className="mt-0.5 block text-[10px] font-normal normal-case text-slate-400">
+                        Desativado no global
+                      </span>
+                    ) : null}
+                  </th>
                   <th className="px-4 py-3 text-right">Custo Base</th>
                   <th className="px-4 py-3 text-right">Custo Aplicado</th>
                   {canEdit || canDelete ? (
@@ -856,7 +870,8 @@ export function ProductsClient({
                   const volumetric = calculateVolumetricWeight(
                     product.width,
                     product.length,
-                    product.height
+                    product.height,
+                    systemParameters.volumetricDivisor
                   );
                   const totalKitUnits = product.kitItems.reduce(
                     (sum, item) => sum + item.quantity,
@@ -1038,6 +1053,7 @@ export function ProductsClient({
                 }}
                 className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800"
               >
+                <option value="15">15</option>
                 <option value="25">25</option>
                 <option value="50">50</option>
                 <option value="100">100</option>
@@ -1709,10 +1725,15 @@ export function ProductsClient({
             </div>
 
             <p className="mt-3 text-xs text-slate-500">
-              Peso cubado estimado (fator 6000):{" "}
+              Peso cubado estimado (fator {systemParameters.volumetricDivisor}):{" "}
               <strong className="font-semibold text-slate-700">
                 {previewCubed.toFixed(3)} kg
               </strong>
+              {!systemParameters.useVolumetricWeight ? (
+                <span className="ml-2 text-amber-700">
+                  (Peso cubado desativado nos parâmetros globais)
+                </span>
+              ) : null}
             </p>
           </fieldset>
 

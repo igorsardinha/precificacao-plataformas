@@ -25,7 +25,7 @@ import { SaveButton } from "@/components/ui/SaveButton";
 import { formatDatePtBr, formatDateTimePtBr } from "@/lib/date-format";
 import {
   calculatePricingRow,
-  suggestSalePriceForMargin,
+  suggestSalePrice,
   type AdjustmentMode,
 } from "@/lib/pricing";
 import { evaluatePricingTableStaleness } from "@/lib/pricing-table-health";
@@ -38,9 +38,19 @@ import type {
   ShippingTableDTO,
 } from "@/lib/serializers";
 import {
+  resolveEffectiveVolumetricConfig,
   resolvePlatformShippingCost,
   type FreeShippingStatus,
 } from "@/lib/shipping";
+import {
+  DEFAULT_SYSTEM_PARAMETERS,
+  formatPricingTargetLabel,
+  getDefaultTargetForMode,
+  PRICE_ROUNDING_OPTIONS,
+  PRICING_MODE_OPTIONS,
+  type PricingCalculationMode,
+  type SystemParametersDTO,
+} from "@/lib/system-parameters-shared";
 import { calculateVolumetricWeight } from "@/lib/validators";
 
 export interface PlatformWithShippingDTO extends PlatformDTO {
@@ -55,6 +65,7 @@ interface PricingCalculatorClientProps {
   initialTableTypes: PricingOptionDTO[];
   initialPricingTypes: PricingOptionDTO[];
   initialLoadedTable?: PricingTableDTO | null;
+  systemParameters?: SystemParametersDTO;
   canSave: boolean;
   canExport?: boolean;
 }
@@ -83,6 +94,7 @@ export function PricingCalculatorClient({
   initialTableTypes,
   initialPricingTypes,
   initialLoadedTable = null,
+  systemParameters = DEFAULT_SYSTEM_PARAMETERS,
   canSave,
   canExport = true,
 }: PricingCalculatorClientProps) {
@@ -132,14 +144,24 @@ export function PricingCalculatorClient({
         ? String(startingPlatform.fixedFee)
         : "0"
   );
+  const startingPricingMode: PricingCalculationMode =
+    matchedInitialTable?.pricingMode ?? systemParameters.defaultPricingMode;
+
+  const [pricingMode, setPricingMode] = useState<PricingCalculationMode>(
+    startingPricingMode
+  );
   const [taxRateOnCostInput, setTaxRateOnCostInput] = useState<string>(
-    matchedInitialTable ? String(matchedInitialTable.taxRateOnCost) : "10"
+    matchedInitialTable
+      ? String(matchedInitialTable.taxRateOnCost)
+      : String(systemParameters.defaultTaxRateOnCost)
   );
   const [defaultFreightInput, setDefaultFreightInput] = useState<string>(
     matchedInitialTable ? String(matchedInitialTable.defaultFreight) : "0"
   );
   const [targetMarginInput, setTargetMarginInput] = useState<string>(
-    matchedInitialTable ? String(matchedInitialTable.targetMargin) : "20"
+    matchedInitialTable
+      ? String(matchedInitialTable.targetMargin)
+      : String(getDefaultTargetForMode(systemParameters, startingPricingMode))
   );
 
   // Outros acréscimos e outros descontos (ativáveis/inativáveis)
@@ -285,7 +307,9 @@ export function PricingCalculatorClient({
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [supplierFilter, setSupplierFilter] = useState("all");
   const [calcPage, setCalcPage] = useState(1);
-  const [calcPageSize, setCalcPageSize] = useState(50);
+  const [calcPageSize, setCalcPageSize] = useState(
+    systemParameters.defaultPageSize
+  );
   const [includedProductIds, setIncludedProductIds] = useState<number[]>(() => {
     const validIds = new Set(products.map((p) => p.id));
     if (matchedInitialTable) {
@@ -479,10 +503,41 @@ export function PricingCalculatorClient({
     [products]
   );
 
+  const volumetricConfig = useMemo(
+    () => ({
+      useVolumetricWeight: systemParameters.useVolumetricWeight,
+      volumetricDivisor: systemParameters.volumetricDivisor,
+    }),
+    [systemParameters.useVolumetricWeight, systemParameters.volumetricDivisor]
+  );
+
+  const effectiveVolumetricInfo = useMemo(
+    () =>
+      resolveEffectiveVolumetricConfig(
+        effectiveStandardTable ?? activeShippingTable,
+        volumetricConfig
+      ),
+    [effectiveStandardTable, activeShippingTable, volumetricConfig]
+  );
+
   const activeTableStaleness = useMemo(() => {
     if (!activePricingTable) return null;
-    return evaluatePricingTableStaleness(activePricingTable, productsById);
-  }, [activePricingTable, productsById]);
+    return evaluatePricingTableStaleness(
+      activePricingTable,
+      productsById,
+      undefined,
+      volumetricConfig
+    );
+  }, [activePricingTable, productsById, volumetricConfig]);
+
+  function handleChangePricingMode(nextMode: PricingCalculationMode) {
+    setPricingMode(nextMode);
+    setTargetMarginInput(
+      String(getDefaultTargetForMode(systemParameters, nextMode))
+    );
+    setErrorMessage(null);
+    setStatusMessage(null);
+  }
 
   const filteredProducts = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -689,9 +744,12 @@ export function PricingCalculatorClient({
       const volumetricWeight = calculateVolumetricWeight(
         product.width,
         product.length,
-        product.height
+        product.height,
+        effectiveVolumetricInfo.volumetricDivisor
       );
-      const consideredWeight = Math.max(product.weight, volumetricWeight);
+      const consideredWeight = effectiveVolumetricInfo.useVolumetricWeight
+        ? Math.max(product.weight, volumetricWeight)
+        : product.weight;
 
       let freightValue = defaultFreight;
       let freightHint: string | null = null;
@@ -715,6 +773,8 @@ export function PricingCalculatorClient({
                   minCost: effectiveStandardTable.minCost,
                   freeShippingMandatoryFrom:
                     effectiveStandardTable.freeShippingMandatoryFrom,
+                  volumetricMode: effectiveStandardTable.volumetricMode,
+                  volumetricDivisor: effectiveStandardTable.volumetricDivisor,
                 },
                 rules: effectiveStandardTable.rules,
               }
@@ -727,6 +787,8 @@ export function PricingCalculatorClient({
                   minCost: optionalFreeShippingTable.minCost,
                   freeShippingMandatoryFrom:
                     optionalFreeShippingTable.freeShippingMandatoryFrom,
+                  volumetricMode: optionalFreeShippingTable.volumetricMode,
+                  volumetricDivisor: optionalFreeShippingTable.volumetricDivisor,
                 },
                 rules: optionalFreeShippingTable.rules,
               }
@@ -738,6 +800,8 @@ export function PricingCalculatorClient({
             widthCm: product.width,
             lengthCm: product.length,
             heightCm: product.height,
+            useVolumetricWeight: systemParameters.useVolumetricWeight,
+            volumetricDivisor: systemParameters.volumetricDivisor,
           },
         });
 
@@ -815,6 +879,10 @@ export function PricingCalculatorClient({
     enableOtherDiscounts,
     otherDiscountsType,
     defaultOtherDiscounts,
+    effectiveVolumetricInfo.useVolumetricWeight,
+    effectiveVolumetricInfo.volumetricDivisor,
+    systemParameters.useVolumetricWeight,
+    systemParameters.volumetricDivisor,
   ]);
 
   const summary = useMemo(() => {
@@ -867,9 +935,10 @@ export function PricingCalculatorClient({
         : defaultOtherDiscounts
       : 0;
 
-    return suggestSalePriceForMargin({
+    return suggestSalePrice({
+      pricingMode,
       costPrice: product.effectiveCostPrice,
-      targetMarginPercent: targetMargin,
+      targetValue: targetMargin,
       commissionRate,
       fixedFee,
       taxRateOnCost,
@@ -878,6 +947,8 @@ export function PricingCalculatorClient({
       otherDiscounts: effectiveOtherDiscount,
       otherDiscountsType,
       fallbackFreight: defaultFreight,
+      roundingMode: systemParameters.priceRoundingMode,
+      volumetricConfig,
       resolveFreight: activeShippingTable
         ? (candidatePrice) => {
             const lookup = resolvePlatformShippingCost({
@@ -889,6 +960,9 @@ export function PricingCalculatorClient({
                       minCost: effectiveStandardTable.minCost,
                       freeShippingMandatoryFrom:
                         effectiveStandardTable.freeShippingMandatoryFrom,
+                      volumetricMode: effectiveStandardTable.volumetricMode,
+                      volumetricDivisor:
+                        effectiveStandardTable.volumetricDivisor,
                     },
                     rules: effectiveStandardTable.rules,
                   }
@@ -901,6 +975,9 @@ export function PricingCalculatorClient({
                       minCost: optionalFreeShippingTable.minCost,
                       freeShippingMandatoryFrom:
                         optionalFreeShippingTable.freeShippingMandatoryFrom,
+                      volumetricMode: optionalFreeShippingTable.volumetricMode,
+                      volumetricDivisor:
+                        optionalFreeShippingTable.volumetricDivisor,
                     },
                     rules: optionalFreeShippingTable.rules,
                   }
@@ -912,6 +989,8 @@ export function PricingCalculatorClient({
                 widthCm: product.width,
                 lengthCm: product.length,
                 heightCm: product.height,
+                useVolumetricWeight: systemParameters.useVolumetricWeight,
+                volumetricDivisor: systemParameters.volumetricDivisor,
               },
             });
             return lookup.matched && lookup.finalCost !== null
@@ -952,16 +1031,21 @@ export function PricingCalculatorClient({
 
     if (applied === 0) {
       setErrorMessage(
-        "A soma de Comissão (%) + % Lucro Alvo deve ser menor que 100% para calcular o preço."
+        pricingMode === "margin"
+          ? "A soma de Comissão (%) + Margem Alvo (%) deve ser menor que 100% para calcular o preço."
+          : pricingMode === "markup_factor"
+            ? "Informe um custo maior que zero e um multiplicador positivo para calcular os preços."
+            : "Comissão (%) + Acréscimos (%) atingiram 100% ou mais; reduza as taxas para calcular."
       );
       return;
     }
 
     setSalePriceInputs(nextInputs);
     setStatusMessage(
-      `Preço sugerido para margem de ${targetMargin.toFixed(
-        1
-      )}% aplicado em ${applied} item(ns).`
+      `Preço sugerido (${formatPricingTargetLabel(
+        pricingMode,
+        targetMargin
+      )}) aplicado em ${applied} item(ns).`
     );
   }
 
@@ -971,7 +1055,11 @@ export function PricingCalculatorClient({
     const suggested = computeSuggestedPrice(product);
     if (suggested === null) {
       setErrorMessage(
-        "Comissão (%) + % Lucro Alvo atingem 100% ou mais; reduza a margem alvo."
+        pricingMode === "margin"
+          ? "Comissão (%) + Margem Alvo atingem 100% ou mais; reduza a margem alvo."
+          : pricingMode === "markup_factor"
+            ? "Produto sem custo efetivo ou multiplicador inválido."
+            : "Não foi possível sugerir preço para este item com as taxas atuais."
       );
       return;
     }
@@ -1120,6 +1208,7 @@ export function PricingCalculatorClient({
           fixedFee,
           taxRateOnCost,
           defaultFreight,
+          pricingMode,
           targetMargin,
           enableOtherAdditions,
           otherAdditionsType,
@@ -1247,6 +1336,7 @@ export function PricingCalculatorClient({
     setFixedFeeInput(String(table.fixedFee));
     setTaxRateOnCostInput(String(table.taxRateOnCost));
     setDefaultFreightInput(String(table.defaultFreight));
+    setPricingMode(table.pricingMode);
     setTargetMarginInput(String(table.targetMargin));
     setEnableOtherAdditions(table.enableOtherAdditions);
     setOtherAdditionsType(table.otherAdditionsType);
@@ -1321,7 +1411,12 @@ export function PricingCalculatorClient({
       const updatedTable: PricingTableDTO = data.table;
       applyTableToCalculatorState(updatedTable);
       setStatusMessage(
-        `Tabela "${updatedTable.name}" recalculada em 1 clique (${data.updatedPriceCount} preço(s) ajustado(s) para margem alvo ${updatedTable.targetMargin}%).`
+        `Tabela "${updatedTable.name}" recalculada em 1 clique (${
+          data.updatedPriceCount
+        } preço(s) ajustado(s) para ${formatPricingTargetLabel(
+          updatedTable.pricingMode,
+          updatedTable.targetMargin
+        )}).`
       );
     } catch {
       setErrorMessage("Erro de comunicação ao recalcular a tabela ativa.");
@@ -1391,6 +1486,8 @@ export function PricingCalculatorClient({
             grossProfit: row.grossProfit,
             netProfit: row.netProfit,
             profitMarginPercent: row.profitMarginPercent,
+            markupPercent: row.markupPercent,
+            markupFactor: row.markupFactor,
           })),
         }),
       });
@@ -1764,12 +1861,41 @@ export function PricingCalculatorClient({
           </div>
 
           <div className="md:col-span-2 lg:col-span-4 flex flex-wrap items-end gap-3">
+            <div className="w-48">
+              <label
+                htmlFor="calc-pricing-mode"
+                className="mb-1 block text-xs font-medium text-slate-600"
+              >
+                Modo de Precificação
+              </label>
+              <select
+                id="calc-pricing-mode"
+                value={pricingMode}
+                onChange={(e) =>
+                  handleChangePricingMode(
+                    e.target.value as PricingCalculationMode
+                  )
+                }
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900"
+              >
+                {PRICING_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.shortLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="w-40">
               <label
                 htmlFor="calc-target-margin"
                 className="mb-1 block text-xs font-medium text-slate-600"
               >
-                Simular % Lucro Alvo
+                {pricingMode === "markup_factor"
+                  ? "Multiplicador (x)"
+                  : pricingMode === "markup_net"
+                    ? "Markup Líq. Alvo (%)"
+                    : "Margem Alvo (%)"}
               </label>
               <input
                 id="calc-target-margin"
@@ -1787,8 +1913,38 @@ export function PricingCalculatorClient({
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
             >
               <Sparkles className="h-4 w-4" aria-hidden="true" />
-              <span>Aplicar Margem em Todos</span>
+              <span>
+                {pricingMode === "margin"
+                  ? "Aplicar Margem em Todos"
+                  : "Aplicar Markup em Todos"}
+              </span>
             </button>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link
+                href="/parametros"
+                title="Alterar parâmetros globais de cubagem e arredondamento"
+                className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-medium transition hover:opacity-80 ${
+                  effectiveVolumetricInfo.useVolumetricWeight
+                    ? "bg-sky-50 text-sky-700"
+                    : "bg-slate-100 text-slate-700"
+                }`}
+              >
+                {effectiveVolumetricInfo.useVolumetricWeight
+                  ? `Peso cubado: Ativo (÷${effectiveVolumetricInfo.volumetricDivisor})`
+                  : "Somente peso real (sem cubagem)"}
+              </Link>
+              {systemParameters.priceRoundingMode !== "none" ? (
+                <Link
+                  href="/parametros"
+                  className="inline-flex items-center rounded-full bg-violet-50 px-2.5 py-1 text-[11px] font-medium text-violet-700 transition hover:opacity-80"
+                >
+                  {PRICE_ROUNDING_OPTIONS.find(
+                    (o) => o.value === systemParameters.priceRoundingMode
+                  )?.label ?? "Arredondamento"}
+                </Link>
+              ) : null}
+            </div>
 
             {mandatoryFreeShippingFrom !== null ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -2212,6 +2368,7 @@ export function PricingCalculatorClient({
                   </th>
                   <th className="px-4 py-3 text-right">LUCRO LÍQ.</th>
                   <th className="px-4 py-3 text-right">% LUCRO</th>
+                  <th className="px-4 py-3 text-right">MARKUP</th>
                   <th className="w-12 px-3 py-3 text-center">
                     <span className="sr-only">Remover</span>
                   </th>
@@ -2354,7 +2511,10 @@ export function PricingCalculatorClient({
                             onClick={() =>
                               handleApplyTargetMarginSingle(row.product)
                             }
-                            title={`Sugerir preço para ${targetMargin}% de lucro`}
+                            title={`Sugerir preço (${formatPricingTargetLabel(
+                              pricingMode,
+                              targetMargin
+                            )})`}
                             aria-label={`Sugerir preço para ${row.product.sku}`}
                             className="inline-flex h-10 w-9 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 transition hover:bg-indigo-100"
                           >
@@ -2555,6 +2715,21 @@ export function PricingCalculatorClient({
                         ) : null}
                       </td>
 
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {hasSale ? (
+                          <div>
+                            <span className="text-xs font-semibold text-slate-800">
+                              {row.markupPercent.toFixed(1)}%
+                            </span>
+                            <span className="block text-[10px] text-slate-500">
+                              {row.markupFactor.toFixed(2)}x
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
+
                       <td className="px-3 py-3 text-center">
                         <button
                           type="button"
@@ -2589,6 +2764,7 @@ export function PricingCalculatorClient({
                 }}
                 className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800"
               >
+                <option value="15">15</option>
                 <option value="25">25</option>
                 <option value="50">50</option>
                 <option value="100">100</option>

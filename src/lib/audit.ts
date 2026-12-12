@@ -22,6 +22,7 @@ export type AuditEntity =
   | "pricing_option"
   | "user"
   | "role"
+  | "parameters"
   | "branding"
   | "maintenance";
 
@@ -47,6 +48,7 @@ export const AUDIT_ENTITY_LABELS: Record<AuditEntity, string> = {
   pricing_option: "Tipos de Precificação",
   user: "Usuários",
   role: "Perfis",
+  parameters: "Parâmetros",
   branding: "Personalização",
   maintenance: "Manutenção",
 };

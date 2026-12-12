@@ -26,7 +26,13 @@ import {
   findShippingCost,
   formatPriceRange,
   formatWeightRange,
+  resolveEffectiveVolumetricConfig,
 } from "@/lib/shipping";
+import {
+  DEFAULT_SYSTEM_PARAMETERS,
+  type SystemParametersDTO,
+  type VolumetricMode,
+} from "@/lib/system-parameters-shared";
 import { calculateVolumetricWeight, slugify } from "@/lib/validators";
 
 export interface ExternalShippingTableSummary {
@@ -45,6 +51,7 @@ interface ShippingTablesClientProps {
   initialTables: ShippingTableDTO[];
   otherPlatformsTables?: ExternalShippingTableSummary[];
   products: ProductDTO[];
+  systemParameters?: SystemParametersDTO;
   canEdit: boolean;
 }
 
@@ -57,6 +64,8 @@ interface TableFormState {
   capHalfPriceBelow: string;
   minCost: string;
   freeShippingMandatoryFrom: string;
+  volumetricMode: VolumetricMode;
+  volumetricDivisor: string;
   active: boolean;
 }
 
@@ -77,6 +86,8 @@ const EMPTY_TABLE_FORM: TableFormState = {
   capHalfPriceBelow: "",
   minCost: "",
   freeShippingMandatoryFrom: "",
+  volumetricMode: "global",
+  volumetricDivisor: "",
   active: true,
 };
 
@@ -110,6 +121,7 @@ export function ShippingTablesClient({
   initialTables,
   otherPlatformsTables = [],
   products,
+  systemParameters = DEFAULT_SYSTEM_PARAMETERS,
   canEdit,
 }: ShippingTablesClientProps) {
   const [tables, setTables] = useState<ShippingTableDTO[]>(initialTables);
@@ -270,6 +282,8 @@ export function ShippingTablesClient({
         capHalfPriceBelow: activeTable.capHalfPriceBelow,
         minCost: activeTable.minCost,
         freeShippingMandatoryFrom: activeTable.freeShippingMandatoryFrom,
+        volumetricMode: activeTable.volumetricMode,
+        volumetricDivisor: activeTable.volumetricDivisor,
       },
       activeTable.rules,
       {
@@ -278,9 +292,18 @@ export function ShippingTablesClient({
         widthCm: selectedProduct?.width,
         lengthCm: selectedProduct?.length,
         heightCm: selectedProduct?.height,
+        useVolumetricWeight: systemParameters.useVolumetricWeight,
+        volumetricDivisor: systemParameters.volumetricDivisor,
       }
     );
-  }, [activeTable, simWeight, simPrice, selectedProduct]);
+  }, [
+    activeTable,
+    simWeight,
+    simPrice,
+    selectedProduct,
+    systemParameters.useVolumetricWeight,
+    systemParameters.volumetricDivisor,
+  ]);
 
   function handleSelectProduct(productId: string) {
     setSelectedProductId(productId);
@@ -313,6 +336,11 @@ export function ShippingTablesClient({
       freeShippingMandatoryFrom:
         table.freeShippingMandatoryFrom !== null
           ? String(table.freeShippingMandatoryFrom)
+          : "",
+      volumetricMode: table.volumetricMode ?? "global",
+      volumetricDivisor:
+        table.volumetricDivisor !== null && table.volumetricDivisor !== undefined
+          ? String(table.volumetricDivisor)
           : "",
       active: table.active,
     });
@@ -355,6 +383,21 @@ export function ShippingTablesClient({
       return;
     }
 
+    const customDivisor = tableForm.volumetricDivisor.trim()
+      ? Number(tableForm.volumetricDivisor.trim())
+      : null;
+    if (
+      customDivisor !== null &&
+      (!Number.isInteger(customDivisor) ||
+        customDivisor < 100 ||
+        customDivisor > 100000)
+    ) {
+      setTableError(
+        "O divisor de cubagem deve ser um número inteiro entre 100 e 100.000."
+      );
+      return;
+    }
+
     setSavingTable(true);
     try {
       const url = editingTable
@@ -374,6 +417,8 @@ export function ShippingTablesClient({
           capHalfPriceBelow: capHalf,
           minCost,
           freeShippingMandatoryFrom: freeMandatory,
+          volumetricMode: tableForm.volumetricMode,
+          volumetricDivisor: customDivisor,
           active: tableForm.active,
         }),
       });
@@ -833,6 +878,28 @@ export function ShippingTablesClient({
                           Piso mínimo: {formatCurrency(activeTable.minCost)}
                         </span>
                       ) : null}
+                      {(() => {
+                        const effectiveVol = resolveEffectiveVolumetricConfig(
+                          activeTable,
+                          systemParameters
+                        );
+                        return (
+                          <span
+                            className={`inline-flex rounded-md px-2.5 py-0.5 text-xs font-medium ${
+                              effectiveVol.useVolumetricWeight
+                                ? "bg-sky-50 text-sky-700"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {effectiveVol.useVolumetricWeight
+                              ? `Peso cubado ativo (÷ ${effectiveVol.volumetricDivisor})`
+                              : "Somente peso real (sem cubagem)"}
+                            {effectiveVol.source === "global"
+                              ? " • padrão"
+                              : " • tabela"}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -907,7 +974,11 @@ export function ShippingTablesClient({
                           {calculateVolumetricWeight(
                             p.width,
                             p.length,
-                            p.height
+                            p.height,
+                            resolveEffectiveVolumetricConfig(
+                              activeTable,
+                              systemParameters
+                            ).volumetricDivisor
                           )}{" "}
                           kg)
                         </option>
@@ -961,13 +1032,28 @@ export function ShippingTablesClient({
                         {simResult.priceRangeLabel}
                         {simResult.volumetricWeightKg > 0 ? (
                           <span className="ml-2 text-slate-500">
-                            (Peso considerado:{" "}
-                            <strong>
-                              {simResult.consideredWeightKg.toFixed(3)} kg
-                            </strong>{" "}
-                            — maior entre real{" "}
-                            {simResult.realWeightKg.toFixed(3)} kg e cubado{" "}
-                            {simResult.volumetricWeightKg.toFixed(3)} kg)
+                            {simResult.volumetricEnabled ? (
+                              <>
+                                (Peso considerado:{" "}
+                                <strong>
+                                  {simResult.consideredWeightKg.toFixed(3)} kg
+                                </strong>{" "}
+                                — maior entre real{" "}
+                                {simResult.realWeightKg.toFixed(3)} kg e cubado{" "}
+                                {simResult.volumetricWeightKg.toFixed(3)} kg ÷{" "}
+                                {simResult.volumetricDivisorUsed})
+                              </>
+                            ) : (
+                              <>
+                                (Peso real:{" "}
+                                <strong>
+                                  {simResult.consideredWeightKg.toFixed(3)} kg
+                                </strong>{" "}
+                                — peso cubado{" "}
+                                {simResult.volumetricWeightKg.toFixed(3)} kg
+                                ignorado)
+                              </>
+                            )}
                           </span>
                         ) : null}
                       </div>
@@ -1323,6 +1409,63 @@ export function ShippingTablesClient({
                   }))
                 }
                 placeholder="Ex: 79.00 (opcional)"
+                className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 text-slate-900"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="st-volumetric-mode"
+                className="mb-1.5 block text-sm font-medium text-slate-700"
+              >
+                Regra de peso cubado
+              </label>
+              <select
+                id="st-volumetric-mode"
+                value={tableForm.volumetricMode}
+                onChange={(e) =>
+                  setTableForm((prev) => ({
+                    ...prev,
+                    volumetricMode: e.target.value as VolumetricMode,
+                  }))
+                }
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900"
+              >
+                <option value="global">
+                  Seguir padrão global (
+                  {systemParameters.useVolumetricWeight
+                    ? "Cubado ativo"
+                    : "Somente peso real"}
+                  )
+                </option>
+                <option value="enabled">Sempre usar peso cubado</option>
+                <option value="disabled">Usar apenas peso real</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="st-volumetric-divisor"
+                className="mb-1.5 block text-sm font-medium text-slate-700"
+              >
+                Divisor de cubagem (opcional)
+              </label>
+              <input
+                id="st-volumetric-divisor"
+                type="number"
+                min={100}
+                max={100000}
+                step={1}
+                value={tableForm.volumetricDivisor}
+                onChange={(e) =>
+                  setTableForm((prev) => ({
+                    ...prev,
+                    volumetricDivisor: e.target.value,
+                  }))
+                }
+                placeholder={`Padrão global (${systemParameters.volumetricDivisor})`}
                 className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 text-slate-900"
               />
             </div>

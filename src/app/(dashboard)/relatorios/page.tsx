@@ -11,6 +11,7 @@ import {
   serializeShippingTable,
   serializeSpecialNegotiation,
 } from "@/lib/serializers";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 type ReportTabParam =
   | "plataformas"
@@ -73,6 +74,7 @@ export default async function RelatoriosPage({
     savedPricesRaw,
     pricingTablesRaw,
     negotiationsRaw,
+    systemParameters,
   ] = await Promise.all([
     prisma.product.findMany({
       orderBy: { id: "asc" },
@@ -168,6 +170,7 @@ export default async function RelatoriosPage({
         },
       },
     }),
+    getSystemParameters(),
   ]);
 
   return (
@@ -180,6 +183,7 @@ export default async function RelatoriosPage({
       savedPrices={savedPricesRaw.map(serializeProductPlatformPrice)}
       pricingTables={pricingTablesRaw.map(serializePricingTable)}
       negotiations={negotiationsRaw.map(serializeSpecialNegotiation)}
+      systemParameters={systemParameters}
       initialTab={initialTab}
       initialStatusFilter={initialStatusFilter}
       initialPricingTableId={initialPricingTableId}

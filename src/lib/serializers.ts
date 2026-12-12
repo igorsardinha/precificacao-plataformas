@@ -16,6 +16,12 @@ import {
   type NegotiationRuleInput,
   type ProductCostSource,
 } from "./product-cost";
+import {
+  normalizePricingMode,
+  normalizeVolumetricMode,
+  type PricingCalculationMode,
+  type VolumetricMode,
+} from "./system-parameters-shared";
 
 export interface KitItemDTO {
   id: number;
@@ -119,6 +125,8 @@ export interface ShippingTableDTO {
   capHalfPriceBelow: number | null;
   minCost: number | null;
   freeShippingMandatoryFrom: number | null;
+  volumetricMode: VolumetricMode;
+  volumetricDivisor: number | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -341,6 +349,8 @@ export function serializeShippingTable(
       table.freeShippingMandatoryFrom !== null
         ? Number(table.freeShippingMandatoryFrom)
         : null,
+    volumetricMode: normalizeVolumetricMode(table.volumetricMode),
+    volumetricDivisor: table.volumetricDivisor ?? null,
     active: table.active,
     createdAt: table.createdAt.toISOString(),
     updatedAt: table.updatedAt.toISOString(),
@@ -431,6 +441,7 @@ export interface PricingTableDTO {
   fixedFee: number;
   taxRateOnCost: number;
   defaultFreight: number;
+  pricingMode: PricingCalculationMode;
   targetMargin: number;
   enableOtherAdditions: boolean;
   otherAdditionsType: "fixed" | "percent";
@@ -499,6 +510,7 @@ export function serializePricingTable(
     fixedFee: Number(table.fixedFee),
     taxRateOnCost: Number(table.taxRateOnCost),
     defaultFreight: Number(table.defaultFreight),
+    pricingMode: normalizePricingMode(table.pricingMode),
     targetMargin: Number(table.targetMargin),
     enableOtherAdditions: table.enableOtherAdditions,
     otherAdditionsType:

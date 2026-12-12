@@ -9,6 +9,7 @@ import {
   serializeProduct,
   serializeShippingTable,
 } from "@/lib/serializers";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -33,7 +34,8 @@ export default async function PlataformaFretePage({ params }: PageProps) {
     notFound();
   }
 
-  const [platform, tables, products, otherTablesRaw] = await Promise.all([
+  const [platform, tables, products, otherTablesRaw, systemParameters] =
+    await Promise.all([
     prisma.platform.findUnique({
       where: { id: platformId },
     }),
@@ -61,6 +63,7 @@ export default async function PlataformaFretePage({ params }: PageProps) {
         },
       },
     }),
+    getSystemParameters(),
   ]);
 
   if (!platform) {
@@ -84,6 +87,7 @@ export default async function PlataformaFretePage({ params }: PageProps) {
       initialTables={tables.map(serializeShippingTable)}
       otherPlatformsTables={otherPlatformsTables}
       products={products.map(serializeProduct)}
+      systemParameters={systemParameters}
       canEdit={hasPermission(user.permissions, "shipping:manage")}
     />
   );

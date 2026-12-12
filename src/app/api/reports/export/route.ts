@@ -18,9 +18,10 @@ import {
   serializeShippingTable,
   serializeSpecialNegotiation,
 } from "@/lib/serializers";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 const exportReportSchema = z.object({
-  lowMarginThreshold: z.number().min(0).max(100).default(15),
+  lowMarginThreshold: z.number().min(0).max(100).optional(),
   platformId: z.number().int().positive().nullable().optional(),
   pricingTableId: z.number().int().positive().nullable().optional(),
   productType: z.enum(["all", "simple", "kit"]).default("all"),
@@ -84,12 +85,14 @@ export async function POST(request: Request) {
     const filters = exportReportSchema.parse(body);
 
     const [
+      sysParams,
       productsRaw,
       platformsRaw,
       savedPricesRaw,
       pricingTablesRaw,
       negotiationsRaw,
     ] = await Promise.all([
+      getSystemParameters(),
       prisma.product.findMany({
         orderBy: { id: "asc" },
         include: {
@@ -187,7 +190,14 @@ export async function POST(request: Request) {
       savedPrices,
       pricingTables,
       negotiations,
-      lowMarginThreshold: filters.lowMarginThreshold,
+      lowMarginThreshold:
+        filters.lowMarginThreshold ?? sysParams.lowMarginThreshold,
+      expiringDaysWindow: sysParams.negotiationExpiryWarningDays,
+      defaultTaxRateOnCost: sysParams.defaultTaxRateOnCost,
+      volumetricConfig: {
+        useVolumetricWeight: sysParams.useVolumetricWeight,
+        volumetricDivisor: sysParams.volumetricDivisor,
+      },
     });
 
     const selectedTable = filters.pricingTableId

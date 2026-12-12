@@ -174,6 +174,7 @@ export async function POST(request: Request) {
             fixedFee: data.fixedFee,
             taxRateOnCost: data.taxRateOnCost,
             defaultFreight: data.defaultFreight,
+            pricingMode: data.pricingMode,
             targetMargin: data.targetMargin,
             enableOtherAdditions: data.enableOtherAdditions,
             otherAdditionsType: data.otherAdditionsType,

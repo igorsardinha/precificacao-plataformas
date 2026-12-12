@@ -33,6 +33,10 @@ import type {
   ProductPlatformPriceDTO,
   SpecialNegotiationDTO,
 } from "@/lib/serializers";
+import {
+  DEFAULT_SYSTEM_PARAMETERS,
+  type SystemParametersDTO,
+} from "@/lib/system-parameters-shared";
 
 type ReportTab =
   | "plataformas"
@@ -180,6 +184,7 @@ export function ManagerReportsClient({
   savedPrices,
   pricingTables,
   negotiations,
+  systemParameters = DEFAULT_SYSTEM_PARAMETERS,
   initialTab = "plataformas",
   initialStatusFilter = "all",
   initialPricingTableId = null,
@@ -191,6 +196,7 @@ export function ManagerReportsClient({
   savedPrices: ProductPlatformPriceDTO[];
   pricingTables: PricingTableDTO[];
   negotiations: SpecialNegotiationDTO[];
+  systemParameters?: SystemParametersDTO;
   initialTab?: ReportTab;
   initialStatusFilter?: MarginStatusFilter;
   initialPricingTableId?: number | null;
@@ -212,16 +218,20 @@ export function ManagerReportsClient({
   const [negotiationStatusFilter, setNegotiationStatusFilter] =
     useState<NegotiationStatusFilter>("all");
   const [sortBy, setSortBy] = useState<ProductSortKey>("margin_asc");
-  const [lowMarginThresholdInput, setLowMarginThresholdInput] = useState("15");
+  const [lowMarginThresholdInput, setLowMarginThresholdInput] = useState(
+    String(systemParameters.lowMarginThreshold)
+  );
   const [search, setSearch] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const lowMarginThreshold = useMemo(() => {
     const parsed = Number(lowMarginThresholdInput.replace(",", "."));
-    if (!Number.isFinite(parsed) || parsed < 0) return 15;
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return systemParameters.lowMarginThreshold;
+    }
     return Math.min(100, parsed);
-  }, [lowMarginThresholdInput]);
+  }, [lowMarginThresholdInput, systemParameters.lowMarginThreshold]);
 
   const referenceNow = useMemo(
     () => (referenceNowIso ? new Date(referenceNowIso) : undefined),
@@ -237,6 +247,12 @@ export function ManagerReportsClient({
         pricingTables,
         negotiations,
         lowMarginThreshold,
+        expiringDaysWindow: systemParameters.negotiationExpiryWarningDays,
+        defaultTaxRateOnCost: systemParameters.defaultTaxRateOnCost,
+        volumetricConfig: {
+          useVolumetricWeight: systemParameters.useVolumetricWeight,
+          volumetricDivisor: systemParameters.volumetricDivisor,
+        },
         now: referenceNow,
       }),
     [
@@ -246,6 +262,10 @@ export function ManagerReportsClient({
       pricingTables,
       negotiations,
       lowMarginThreshold,
+      systemParameters.negotiationExpiryWarningDays,
+      systemParameters.defaultTaxRateOnCost,
+      systemParameters.useVolumetricWeight,
+      systemParameters.volumetricDivisor,
       referenceNow,
     ]
   );

@@ -16,6 +16,10 @@ import { useMemo, useState } from "react";
 import { buildSkuPlatformMatrix } from "@/lib/comparison-matrix";
 import type { PlatformWithShippingDTO } from "@/lib/manager-reports";
 import type { ProductDTO, ProductPlatformPriceDTO } from "@/lib/serializers";
+import {
+  DEFAULT_SYSTEM_PARAMETERS,
+  type SystemParametersDTO,
+} from "@/lib/system-parameters-shared";
 
 function formatBrl(value: number): string {
   return value.toLocaleString("pt-BR", {
@@ -28,11 +32,13 @@ export function ComparisonMatrixClient({
   products,
   platforms,
   savedPrices,
+  systemParameters = DEFAULT_SYSTEM_PARAMETERS,
   canExport,
 }: {
   products: ProductDTO[];
   platforms: PlatformWithShippingDTO[];
   savedPrices: ProductPlatformPriceDTO[];
+  systemParameters?: SystemParametersDTO;
   canExport: boolean;
 }) {
   const [searchTerm, setSearchTerm] = useState("");
@@ -43,19 +49,23 @@ export function ComparisonMatrixClient({
   const [alertFilter, setAlertFilter] = useState<
     "all" | "loss" | "above_competitor" | "below_min_margin" | "unpriced"
   >("all");
-  const [lowMarginInput, setLowMarginInput] = useState("15");
+  const [lowMarginInput, setLowMarginInput] = useState(
+    String(systemParameters.lowMarginThreshold)
+  );
   const [includeInactive, setIncludeInactive] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(systemParameters.defaultPageSize);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const lowMarginThreshold = useMemo(() => {
     const parsed = Number(lowMarginInput.replace(",", "."));
-    if (!Number.isFinite(parsed) || parsed < 0) return 15;
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return systemParameters.lowMarginThreshold;
+    }
     return Math.min(100, parsed);
-  }, [lowMarginInput]);
+  }, [lowMarginInput, systemParameters.lowMarginThreshold]);
 
   const facets = useMemo(() => {
     const brands = new Set<string>();
@@ -81,9 +91,23 @@ export function ComparisonMatrixClient({
         platforms,
         savedPrices,
         lowMarginThreshold,
+        defaultTaxRateOnCost: systemParameters.defaultTaxRateOnCost,
+        volumetricConfig: {
+          useVolumetricWeight: systemParameters.useVolumetricWeight,
+          volumetricDivisor: systemParameters.volumetricDivisor,
+        },
         includeInactivePlatforms: includeInactive,
       }),
-    [products, platforms, savedPrices, lowMarginThreshold, includeInactive]
+    [
+      products,
+      platforms,
+      savedPrices,
+      lowMarginThreshold,
+      includeInactive,
+      systemParameters.defaultTaxRateOnCost,
+      systemParameters.useVolumetricWeight,
+      systemParameters.volumetricDivisor,
+    ]
   );
 
   const filteredRows = useMemo(() => {
@@ -601,6 +625,13 @@ export function ComparisonMatrixClient({
                               </span>
                             </div>
 
+                            <div className="mt-0.5 flex items-center justify-between text-[10px] text-slate-500">
+                              <span>Markup:</span>
+                              <span className="font-medium text-slate-600">
+                                {cell.markupPercent.toFixed(1)}% ({cell.markupFactor.toFixed(2)}x)
+                              </span>
+                            </div>
+
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {isBest ? (
                                 <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
@@ -644,6 +675,7 @@ export function ComparisonMatrixClient({
                 }}
                 className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800"
               >
+                <option value="15">15</option>
                 <option value="25">25</option>
                 <option value="50">50</option>
                 <option value="100">100</option>

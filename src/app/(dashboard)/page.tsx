@@ -31,6 +31,7 @@ import {
   serializeShippingTable,
   serializeSpecialNegotiation,
 } from "@/lib/serializers";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 function formatBrl(value: number): string {
   return value.toLocaleString("pt-BR", {
@@ -107,6 +108,7 @@ export default async function DashboardPage() {
     savedPricesRaw,
     pricingTablesRaw,
     negotiationsRaw,
+    systemParameters,
   ] = await Promise.all([
     canAnalytics ? Promise.resolve(0) : prisma.product.count(),
     canAnalytics ? Promise.resolve(0) : prisma.platform.count(),
@@ -228,6 +230,7 @@ export default async function DashboardPage() {
           },
         })
       : Promise.resolve([]),
+    getSystemParameters(),
   ]);
 
   const totalProducts = canAnalytics
@@ -252,7 +255,13 @@ export default async function DashboardPage() {
         savedPrices: savedPricesRaw.map(serializeProductPlatformPrice),
         pricingTables: pricingTablesRaw.map(serializePricingTable),
         negotiations: negotiationsRaw.map(serializeSpecialNegotiation),
-        lowMarginThreshold: 15,
+        lowMarginThreshold: systemParameters.lowMarginThreshold,
+        expiringDaysWindow: systemParameters.negotiationExpiryWarningDays,
+        defaultTaxRateOnCost: systemParameters.defaultTaxRateOnCost,
+        volumetricConfig: {
+          useVolumetricWeight: systemParameters.useVolumetricWeight,
+          volumetricDivisor: systemParameters.volumetricDivisor,
+        },
       })
     : null;
 

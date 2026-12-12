@@ -1,7 +1,7 @@
 import { resolveFreightValue, type PlatformWithShippingDTO } from "./manager-reports";
 import {
   calculatePricingRow,
-  suggestSalePriceForMargin,
+  suggestSalePrice,
   type AdjustmentMode,
 } from "./pricing";
 import type {
@@ -9,6 +9,10 @@ import type {
   ProductDTO,
   ShippingTableDTO,
 } from "./serializers";
+import type {
+  PriceRoundingMode,
+  VolumetricConfig,
+} from "./system-parameters-shared";
 
 export interface PricingTableStalenessDTO {
   isStale: boolean;
@@ -56,7 +60,8 @@ function buildShippingLookups(
 export function evaluatePricingTableStaleness(
   table: PricingTableDTO,
   productsById: Map<number, ProductDTO>,
-  platformsWithShipping?: Map<number, PlatformWithShippingDTO>
+  platformsWithShipping?: Map<number, PlatformWithShippingDTO>,
+  volumetricConfig?: VolumetricConfig
 ): PricingTableStalenessDTO {
   const { shippingTableById, ownerPlatformByTableId } =
     buildShippingLookups(platformsWithShipping);
@@ -118,6 +123,7 @@ export function evaluatePricingTableStaleness(
       customFreight: item.customFreight,
       offerOptionalFreeShipping: item.offerOptionalFreeShipping,
       fallbackFreight: table.defaultFreight,
+      volumetricConfig,
     });
 
     const additionsRaw = table.enableOtherAdditions
@@ -160,8 +166,16 @@ export function recalculatePricingTableItems(params: {
   table: PricingTableDTO;
   productsById: Map<number, ProductDTO>;
   platformsWithShipping?: Map<number, PlatformWithShippingDTO>;
+  volumetricConfig?: VolumetricConfig;
+  roundingMode?: PriceRoundingMode;
 }): RecalculatedPricingItemResult[] {
-  const { table, productsById, platformsWithShipping } = params;
+  const {
+    table,
+    productsById,
+    platformsWithShipping,
+    volumetricConfig,
+    roundingMode,
+  } = params;
   const { shippingTableById, ownerPlatformByTableId } =
     buildShippingLookups(platformsWithShipping);
   const platform = platformsWithShipping?.get(table.platformId);
@@ -184,9 +198,10 @@ export function recalculatePricingTableItems(params: {
       ? (item.otherDiscounts ?? table.defaultOtherDiscounts)
       : 0;
 
-    const suggested = suggestSalePriceForMargin({
+    const suggested = suggestSalePrice({
+      pricingMode: table.pricingMode,
       costPrice: product.effectiveCostPrice,
-      targetMarginPercent: table.targetMargin,
+      targetValue: table.targetMargin,
       commissionRate: table.commissionRate,
       fixedFee: table.fixedFee,
       taxRateOnCost: table.taxRateOnCost,
@@ -194,6 +209,8 @@ export function recalculatePricingTableItems(params: {
       otherAdditionsType: otherAdditionsMode,
       otherDiscounts: discountsRaw,
       otherDiscountsType: otherDiscountsMode,
+      roundingMode,
+      volumetricConfig,
       resolveFreight: (candidateSalePrice) =>
         resolveFreightValue({
           platform,
@@ -205,6 +222,7 @@ export function recalculatePricingTableItems(params: {
           customFreight: item.customFreight,
           offerOptionalFreeShipping: item.offerOptionalFreeShipping,
           fallbackFreight: table.defaultFreight,
+          volumetricConfig,
         }),
     });
 
