@@ -21,6 +21,7 @@ import {
   ScrollText,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Store,
   Table2,
   Tags,
@@ -30,6 +31,11 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  WhatsNewModal,
+  useWhatsNewUnread,
+} from "@/components/layout/WhatsNewModal";
+import { IconHintButton } from "@/components/ui/IconActionButton";
 import type { AuthUser } from "@/lib/auth";
 import type { BrandingSettingsDTO } from "@/lib/branding";
 import type { HeaderNotificationItem } from "@/lib/notifications";
@@ -154,7 +160,7 @@ const NAV_GROUPS: NavGroup[] = [
       {
         href: "/parametros",
         label: "Parâmetros",
-        permissions: ["settings:view"],
+        permissions: ["parameters:view"],
         icon: "parameters",
       },
       {
@@ -230,7 +236,9 @@ export function AppShell({
   } | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [refreshingNotifications, setRefreshingNotifications] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const notificationsRef = useRef<HTMLDivElement>(null);
+  const hasUnreadWhatsNew = useWhatsNewUnread(user.id);
 
   const notifications =
     notificationOverride && notificationOverride.base === initialNotifications
@@ -481,6 +489,20 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <IconHintButton
+              onClick={() => setWhatsNewOpen(true)}
+              hint="Novidades da atualização (12/12/2026)"
+              icon={
+                <Sparkles
+                  className="h-4 w-4 text-indigo-600"
+                  aria-hidden="true"
+                />
+              }
+              badge={hasUnreadWhatsNew ? "!" : null}
+              variant="secondary"
+              hintPosition="bottom"
+            />
+
             <div ref={notificationsRef} className="relative">
               <button
                 type="button"
@@ -610,6 +632,13 @@ export function AppShell({
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
+
+      <WhatsNewModal
+        userId={user.id}
+        userPermissions={user.permissions}
+        manualOpen={whatsNewOpen}
+        onManualClose={() => setWhatsNewOpen(false)}
+      />
     </div>
   );
 }

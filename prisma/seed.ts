@@ -108,6 +108,7 @@ async function main() {
         "users:view",
         "roles:view",
         "settings:view",
+        "parameters:view",
       ],
     },
     {

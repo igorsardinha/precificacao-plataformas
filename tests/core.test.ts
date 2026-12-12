@@ -70,6 +70,12 @@ import {
   parseStoredColumnIds,
   toggleColumnId,
 } from "../src/lib/table-columns";
+import {
+  LATEST_RELEASE_ID,
+  LATEST_RELEASE_ITEMS,
+  getWhatsNewStorageKey,
+  shouldAutoOpenWhatsNew,
+} from "../src/lib/whats-new";
 
 describe("Segurança de senha (scrypt)", () => {
   it("gera hashes distintos com salt único e valida corretamente", () => {
@@ -97,7 +103,7 @@ describe("Controle de permissões (RBAC)", () => {
       hasAnyPermission(perms, ["users:delete", "roles:delete"]),
       false
     );
-    assert.equal(ALL_PERMISSION_CODES.length, 39);
+    assert.equal(ALL_PERMISSION_CODES.length, 41);
     assert.ok(ALL_PERMISSION_CODES.includes("reports:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("calculator:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("pricing_tables:create"));
@@ -105,6 +111,8 @@ describe("Controle de permissões (RBAC)", () => {
     assert.ok(ALL_PERMISSION_CODES.includes("negotiations:import"));
     assert.ok(ALL_PERMISSION_CODES.includes("products:import"));
     assert.ok(ALL_PERMISSION_CODES.includes("settings:edit"));
+    assert.ok(ALL_PERMISSION_CODES.includes("parameters:view"));
+    assert.ok(ALL_PERMISSION_CODES.includes("parameters:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("audit:view"));
   });
 });
@@ -2557,5 +2565,29 @@ describe("Seletor de Colunas Visíveis (Produtos e Calculadora)", () => {
 
     const blockedLast = toggleColumnId(columns, ["sku"], "sku");
     assert.deepEqual(blockedLast, ["sku"]);
+  });
+});
+
+describe("Popup de Novidades do Lançamento", () => {
+  it("contém itens válidos sem IDs duplicados e permissões catalogadas", () => {
+    assert.ok(LATEST_RELEASE_ITEMS.length >= 6);
+    const ids = new Set(LATEST_RELEASE_ITEMS.map((item) => item.id));
+    assert.equal(ids.size, LATEST_RELEASE_ITEMS.length);
+
+    for (const item of LATEST_RELEASE_ITEMS) {
+      assert.ok(item.title.trim().length > 0);
+      assert.ok(item.description.trim().length > 0);
+      if (item.requiredPermission) {
+        assert.ok(ALL_PERMISSION_CODES.includes(item.requiredPermission));
+      }
+    }
+  });
+
+  it("gera chave por usuário/versão e abre automaticamente enquanto não dispensado", () => {
+    const key = getWhatsNewStorageKey("user-123");
+    assert.equal(key, `precificahub:whats-new:${LATEST_RELEASE_ID}:user-123`);
+    assert.equal(shouldAutoOpenWhatsNew(null), true);
+    assert.equal(shouldAutoOpenWhatsNew("anything"), true);
+    assert.equal(shouldAutoOpenWhatsNew("dismissed"), false);
   });
 });

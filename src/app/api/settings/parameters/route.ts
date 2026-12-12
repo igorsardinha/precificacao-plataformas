@@ -28,7 +28,7 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   try {
-    const auth = await requireApiPermission("settings:edit");
+    const auth = await requireApiPermission("parameters:edit");
     if (auth.response) return auth.response;
 
     const body = await request.json();

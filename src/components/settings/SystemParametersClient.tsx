@@ -134,7 +134,7 @@ export function SystemParametersClient({
       {!canEdit ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           Você possui acesso somente leitura. Para editar os parâmetros,
-          solicite a permissão <strong>Editar Personalização / Configurações</strong>.
+          solicite a permissão <strong>Editar Parâmetros do Sistema</strong>.
         </div>
       ) : null}
 

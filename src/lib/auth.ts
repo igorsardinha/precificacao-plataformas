@@ -5,6 +5,7 @@ import { cache } from "react";
 import { isSessionCookieSecure } from "./cookie-config";
 import { prisma } from "./prisma";
 import {
+  ALL_PERMISSION_CODES,
   hasAnyPermission,
   hasPermission,
   type PermissionCode,
@@ -134,9 +135,13 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
     return null;
   }
 
-  const permissions = session.user.role.permissions.map(
+  const assignedPermissions = session.user.role.permissions.map(
     (rp) => rp.permission.code as PermissionCode
   );
+  const permissions =
+    session.user.role.slug === "admin" && session.user.role.isSystem
+      ? Array.from(new Set([...assignedPermissions, ...ALL_PERMISSION_CODES]))
+      : assignedPermissions;
 
   return {
     id: session.user.id,

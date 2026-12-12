@@ -250,7 +250,8 @@ export const PERMISSION_CATALOG = [
     code: "settings:view",
     name: "Visualizar Personalização",
     module: "Configurações",
-    description: "Acessar as configurações visuais e identidade da empresa.",
+    description:
+      "Acessar as configurações de identidade visual, nome e cores da empresa.",
   },
   {
     code: "settings:edit",
@@ -258,6 +259,20 @@ export const PERMISSION_CATALOG = [
     module: "Configurações",
     description:
       "Alterar nome da empresa, logomarca e paleta de cores do sistema.",
+  },
+  {
+    code: "parameters:view",
+    name: "Visualizar Parâmetros do Sistema",
+    module: "Configurações",
+    description:
+      "Acessar a tela de parâmetros globais de frete cubado, margem/markup, arredondamento e alertas.",
+  },
+  {
+    code: "parameters:edit",
+    name: "Editar Parâmetros do Sistema",
+    module: "Configurações",
+    description:
+      "Alterar parâmetros globais de cálculo, frete cubado, arredondamento e alertas.",
   },
   {
     code: "audit:view",

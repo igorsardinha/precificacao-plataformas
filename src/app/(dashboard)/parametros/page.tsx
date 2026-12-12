@@ -9,7 +9,7 @@ export default async function ParametrosPage() {
   const user = await getCurrentUser();
   if (!user) return null;
 
-  if (!hasPermission(user.permissions, "settings:view")) {
+  if (!hasPermission(user.permissions, "parameters:view")) {
     return (
       <AccessDenied
         title="Acesso restrito aos Parâmetros"
@@ -28,7 +28,10 @@ export default async function ParametrosPage() {
       initialTab="parametros"
       initialBranding={branding}
       initialParameters={parameters}
-      canEdit={hasPermission(user.permissions, "settings:edit")}
+      canViewParameters={true}
+      canEditParameters={hasPermission(user.permissions, "parameters:edit")}
+      canViewBranding={hasPermission(user.permissions, "settings:view")}
+      canEditBranding={hasPermission(user.permissions, "settings:edit")}
     />
   );
 }

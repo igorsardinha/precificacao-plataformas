@@ -1,6 +1,7 @@
 import { RolesClient } from "@/components/roles/RolesClient";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { getCurrentUser } from "@/lib/auth";
+import { ensureCatalogPermissionsSynced } from "@/lib/permission-sync";
 import { PERMISSION_CATALOG, hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
@@ -16,6 +17,8 @@ export default async function PerfisPage() {
       />
     );
   }
+
+  await ensureCatalogPermissionsSynced();
 
   const [roles, permissions] = await Promise.all([
     prisma.role.findMany({

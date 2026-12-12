@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
+import { ensureCatalogPermissionsSynced } from "@/lib/permission-sync";
 import { prisma } from "@/lib/prisma";
 import { roleSchema, slugify } from "@/lib/validators";
 
@@ -52,6 +53,8 @@ export async function PATCH(request: Request, context: RouteContext) {
         );
       }
     }
+
+    await ensureCatalogPermissionsSynced();
 
     const permissions = permissionCodeSet.size
       ? await prisma.permission.findMany({
