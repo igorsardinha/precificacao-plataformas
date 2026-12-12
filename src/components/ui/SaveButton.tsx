@@ -1,6 +1,11 @@
 "use client";
 
-import { Loader2, Save } from "lucide-react";
+import { Save } from "lucide-react";
+import {
+  IconHintButton,
+  type HintAlign,
+  type HintPosition,
+} from "./IconActionButton";
 
 interface SaveButtonProps {
   type?: "button" | "submit";
@@ -10,6 +15,8 @@ interface SaveButtonProps {
   label?: string;
   loadingLabel?: string;
   className?: string;
+  hintPosition?: HintPosition;
+  hintAlign?: HintAlign;
 }
 
 export function SaveButton({
@@ -20,27 +27,24 @@ export function SaveButton({
   label = "Salvar",
   loadingLabel = "Salvando...",
   className = "",
+  hintPosition = "top",
+  hintAlign = "right",
 }: SaveButtonProps) {
   const accessibleLabel = loading ? loadingLabel : label;
 
   return (
-    <button
+    <IconHintButton
       type={type}
       onClick={onClick}
-      disabled={disabled || loading}
-      aria-label={accessibleLabel}
-      title={accessibleLabel}
-      aria-busy={loading || undefined}
-      className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60 ${className}`.trim()}
-    >
-      {loading ? (
-        <Loader2
-          className="h-[1.125rem] w-[1.125rem] animate-spin"
-          aria-hidden="true"
-        />
-      ) : (
-        <Save className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
-      )}
-    </button>
+      disabled={disabled}
+      loading={loading}
+      hint={accessibleLabel}
+      icon={<Save className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />}
+      variant="primary"
+      size="md"
+      hintPosition={hintPosition}
+      hintAlign={hintAlign}
+      className={className}
+    />
   );
 }

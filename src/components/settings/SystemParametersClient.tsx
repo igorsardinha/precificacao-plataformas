@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { IconHintButton } from "@/components/ui/IconActionButton";
 import { SaveButton } from "@/components/ui/SaveButton";
 import {
   DEFAULT_SYSTEM_PARAMETERS,
@@ -119,14 +120,14 @@ export function SystemParametersClient({
         </div>
 
         {canEdit ? (
-          <button
-            type="button"
+          <IconHintButton
             onClick={handleRestoreDefaults}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Restaurar Padrão</span>
-          </button>
+            hint="Restaurar valores padrão"
+            icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
+            variant="secondary"
+            hintPosition="bottom"
+            hintAlign="right"
+          />
         ) : null}
       </div>
 

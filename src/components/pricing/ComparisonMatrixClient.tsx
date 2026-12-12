@@ -7,12 +7,15 @@ import {
   ChevronRight,
   Columns3,
   Download,
-  Loader2,
   Search,
   TrendingDown,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import {
+  IconHintButton,
+  IconHintLink,
+} from "@/components/ui/IconActionButton";
 import { buildSkuPlatformMatrix } from "@/lib/comparison-matrix";
 import type { PlatformWithShippingDTO } from "@/lib/manager-reports";
 import type { ProductDTO, ProductPlatformPriceDTO } from "@/lib/serializers";
@@ -235,30 +238,27 @@ export function ComparisonMatrixClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {canExport ? (
-            <button
-              type="button"
+            <IconHintButton
               onClick={handleExportExcel}
-              disabled={exporting || filteredRows.length === 0}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
-            >
-              {exporting ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Download className="h-4 w-4" aria-hidden="true" />
-              )}
-              <span>Exportar Matriz (.xlsx)</span>
-            </button>
+              disabled={filteredRows.length === 0}
+              loading={exporting}
+              hint="Exportar Matriz Comparativa (.xlsx)"
+              icon={<Download className="h-4 w-4" aria-hidden="true" />}
+              variant="emerald"
+              hintPosition="bottom"
+            />
           ) : null}
 
-          <Link
+          <IconHintLink
             href="/calculadora"
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
-          >
-            <Columns3 className="h-4 w-4" aria-hidden="true" />
-            <span>Ajustar na Calculadora</span>
-          </Link>
+            hint="Abrir Calculadora de Precificação"
+            icon={<Columns3 className="h-4 w-4" aria-hidden="true" />}
+            variant="primary"
+            hintPosition="bottom"
+            hintAlign="right"
+          />
         </div>
       </div>
 

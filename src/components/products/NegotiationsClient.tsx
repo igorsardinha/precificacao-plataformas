@@ -15,6 +15,10 @@ import {
 import Link from "next/link";
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  IconHintButton,
+  IconHintLink,
+} from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
 import { formatDatePtBr } from "@/lib/date-format";
@@ -396,45 +400,54 @@ export function NegotiationsClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <a
+        <div className="flex flex-wrap items-center gap-2">
+          <IconHintLink
             href="/api/negotiations/template?format=xlsx"
             download="modelo-condicoes-comerciais.xlsx"
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-          >
-            <Download className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <span>Modelo .xlsx</span>
-          </a>
-          <a
+            hint="Baixar planilha modelo (.xlsx)"
+            icon={
+              <FileSpreadsheet
+                className="h-4 w-4 text-emerald-600"
+                aria-hidden="true"
+              />
+            }
+            variant="secondary"
+            hintPosition="bottom"
+          />
+          <IconHintLink
             href="/api/negotiations/template?format=csv"
             download="modelo-condicoes-comerciais.csv"
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-          >
-            <Download className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <span>Modelo .csv</span>
-          </a>
+            hint="Baixar planilha modelo (.csv)"
+            icon={
+              <Download
+                className="h-4 w-4 text-slate-600"
+                aria-hidden="true"
+              />
+            }
+            variant="secondary"
+            hintPosition="bottom"
+          />
 
           {allowImport ? (
-            <button
-              type="button"
+            <IconHintButton
               onClick={openImportModal}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100"
-            >
-              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-              <span>Importar Planilha</span>
-            </button>
+              hint="Importar condições comerciais via planilha"
+              icon={<Upload className="h-4 w-4" aria-hidden="true" />}
+              variant="indigo"
+              hintPosition="bottom"
+            />
           ) : null}
 
           {canCreate ? (
-            <button
-              type="button"
+            <IconHintButton
               onClick={openCreateModal}
               disabled={products.length === 0}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Nova Condição</span>
-            </button>
+              hint="Nova condição comercial"
+              icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+              variant="primary"
+              hintPosition="bottom"
+              hintAlign="right"
+            />
           ) : null}
         </div>
       </div>

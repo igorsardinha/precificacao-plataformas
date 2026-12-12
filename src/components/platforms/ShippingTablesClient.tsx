@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { IconHintButton } from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
 import type {
@@ -712,23 +713,22 @@ export function ShippingTablesClient({
         {canEdit ? (
           <div className="flex flex-wrap items-center gap-2">
             {otherPlatformsTables.length > 0 ? (
-              <button
-                type="button"
+              <IconHintButton
                 onClick={openCopyModal}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100"
-              >
-                <Copy className="h-4 w-4" aria-hidden="true" />
-                <span>Copiar de Outra Plataforma</span>
-              </button>
+                hint="Copiar tabela de frete de outra plataforma"
+                icon={<Copy className="h-4 w-4" aria-hidden="true" />}
+                variant="indigo"
+                hintPosition="bottom"
+              />
             ) : null}
-            <button
-              type="button"
+            <IconHintButton
               onClick={openCreateTableModal}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Nova Tabela de Frete</span>
-            </button>
+              hint="Nova tabela de frete"
+              icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+              variant="primary"
+              hintPosition="bottom"
+              hintAlign="right"
+            />
           </div>
         ) : null}
       </div>
@@ -905,33 +905,31 @@ export function ShippingTablesClient({
 
                   {canEdit ? (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
+                      <IconHintButton
                         onClick={() => openCreateRuleModal()}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Nova Faixa de Custo</span>
-                      </button>
-                      <button
-                        type="button"
+                        hint="Adicionar nova faixa de custo"
+                        icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+                        variant="indigo"
+                        size="sm"
+                      />
+                      <IconHintButton
                         onClick={() => openEditTableModal(activeTable)}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Editar Tabela</span>
-                      </button>
-                      <button
-                        type="button"
+                        hint="Editar tabela de frete"
+                        icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                        variant="secondary"
+                        size="sm"
+                      />
+                      <IconHintButton
                         onClick={() => {
                           setDeleteTableError(null);
                           setDeleteTableTarget(activeTable);
                         }}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3.5 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Excluir Tabela</span>
-                      </button>
+                        hint="Excluir tabela de frete"
+                        icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                        variant="danger"
+                        size="sm"
+                        hintAlign="right"
+                      />
                     </div>
                   ) : null}
                 </div>

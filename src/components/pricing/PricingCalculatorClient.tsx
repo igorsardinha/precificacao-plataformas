@@ -8,18 +8,22 @@ import {
   ChevronRight,
   Download,
   FileSpreadsheet,
+  FileText,
   FolderOpen,
   Layers,
   ListChecks,
+  PackageX,
   RefreshCw,
   Search,
   Sparkles,
   Trash2,
+  Truck,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { IconHintButton } from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
 import { formatDatePtBr, formatDateTimePtBr } from "@/lib/date-format";
@@ -1554,53 +1558,58 @@ export function PricingCalculatorClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
+        <div className="flex flex-wrap items-center gap-2">
+          <IconHintButton
             onClick={() => {
               setLoadTableError(null);
               setLoadModalOpen(true);
             }}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50"
-          >
-            <FolderOpen className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-            <span>Tabelas Salvas</span>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-              {savedTables.length}
-            </span>
-          </button>
+            hint={`Tabelas salvas (${savedTables.length})`}
+            icon={
+              <FolderOpen
+                className="h-4 w-4 text-indigo-600"
+                aria-hidden="true"
+              />
+            }
+            badge={savedTables.length}
+            variant="secondary"
+            hintPosition="bottom"
+          />
 
           {canExport ? (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
+              <IconHintButton
                 onClick={() => handleExport("analytical")}
-                disabled={exporting || calculatedRows.length === 0}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
-              >
-                <Download className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                <span>{exporting ? "Exportando..." : "Excel Analítico"}</span>
-              </button>
-              <button
-                type="button"
+                disabled={calculatedRows.length === 0}
+                loading={exporting}
+                hint="Exportar Excel analítico (.xlsx)"
+                icon={
+                  <Download
+                    className="h-4 w-4 text-slate-600"
+                    aria-hidden="true"
+                  />
+                }
+                variant="secondary"
+                hintPosition="bottom"
+              />
+              <IconHintButton
                 onClick={() => handleExport("marketplace_xlsx")}
-                disabled={exporting || calculatedRows.length === 0}
-                title="Exportar SKU, EAN, Nome e Preço de Venda (.xlsx)"
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
-              >
-                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-                <span>Marketplace .xlsx</span>
-              </button>
-              <button
-                type="button"
+                disabled={calculatedRows.length === 0}
+                loading={exporting}
+                hint="Exportar para marketplaces (.xlsx)"
+                icon={<FileSpreadsheet className="h-4 w-4" aria-hidden="true" />}
+                variant="emerald"
+                hintPosition="bottom"
+              />
+              <IconHintButton
                 onClick={() => handleExport("marketplace_csv")}
-                disabled={exporting || calculatedRows.length === 0}
-                title="Exportar SKU;EAN;Nome;Preço (.csv)"
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50"
-              >
-                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-                <span>Marketplace .csv</span>
-              </button>
+                disabled={calculatedRows.length === 0}
+                loading={exporting}
+                hint="Exportar para marketplaces (.csv)"
+                icon={<FileText className="h-4 w-4" aria-hidden="true" />}
+                variant="emerald"
+                hintPosition="bottom"
+              />
             </div>
           ) : null}
 
@@ -1610,6 +1619,8 @@ export function PricingCalculatorClient({
               onClick={openSaveModal}
               loading={saving}
               label="Salvar tabela de precificação"
+              hintPosition="bottom"
+              hintAlign="right"
             />
           ) : null}
         </div>
@@ -1637,14 +1648,15 @@ export function PricingCalculatorClient({
                 </span>
               ) : null}
             </div>
-            <button
-              type="button"
+            <IconHintButton
               onClick={() => setActivePricingTable(null)}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Desvincular</span>
-            </button>
+              hint="Desvincular tabela carregada"
+              icon={<X className="h-4 w-4" aria-hidden="true" />}
+              variant="ghost"
+              size="sm"
+              hintAlign="right"
+              className="text-indigo-700 hover:bg-indigo-100"
+            />
           </div>
 
           {activeTableStaleness?.isStale ? (
@@ -1666,30 +1678,24 @@ export function PricingCalculatorClient({
                   <p className="text-xs text-amber-900">
                     SKUs afetados:{" "}
                     {activeTableStaleness.affectedSkus.join(", ") || "—"}.
-                    Recalcule para atualizar os preços mantendo sua margem alvo (
-                    {activePricingTable.targetMargin}%).
+                    Recalcule para atualizar os preços mantendo a meta (
+                    {formatPricingTargetLabel(
+                      activePricingTable.pricingMode,
+                      activePricingTable.targetMargin
+                    )}
+                    ).
                   </p>
                 </div>
               </div>
               {canSave ? (
-                <button
-                  type="button"
+                <IconHintButton
                   onClick={handleRecalculateActiveTable}
-                  disabled={recalculatingActiveTable}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-amber-600 disabled:opacity-60"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${
-                      recalculatingActiveTable ? "animate-spin" : ""
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {recalculatingActiveTable
-                      ? "Recalculando..."
-                      : "Recalcular tabela (1 clique)"}
-                  </span>
-                </button>
+                  loading={recalculatingActiveTable}
+                  hint="Recalcular tabela em 1 clique"
+                  icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+                  variant="amber"
+                  hintAlign="right"
+                />
               ) : null}
             </div>
           ) : null}
@@ -1907,18 +1913,16 @@ export function PricingCalculatorClient({
               />
             </div>
 
-            <button
-              type="button"
+            <IconHintButton
               onClick={handleApplyTargetMarginAll}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-            >
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {pricingMode === "margin"
-                  ? "Aplicar Margem em Todos"
-                  : "Aplicar Markup em Todos"}
-              </span>
-            </button>
+              hint={
+                pricingMode === "margin"
+                  ? "Aplicar margem alvo em todos os produtos"
+                  : "Aplicar markup alvo em todos os produtos"
+              }
+              icon={<Sparkles className="h-4 w-4" aria-hidden="true" />}
+              variant="indigo"
+            />
 
             <div className="flex flex-wrap items-center gap-1.5">
               <Link
@@ -1948,20 +1952,18 @@ export function PricingCalculatorClient({
 
             {mandatoryFreeShippingFrom !== null ? (
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
+                <IconHintButton
                   onClick={() => handleToggleOptionalFreeShippingAll(true)}
-                  className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-                >
-                  Ativar Frete Grátis (&lt; R$ {mandatoryFreeShippingFrom})
-                </button>
-                <button
-                  type="button"
+                  hint={`Ativar frete grátis opcional (< R$ ${mandatoryFreeShippingFrom}) em todos`}
+                  icon={<Truck className="h-4 w-4" aria-hidden="true" />}
+                  variant="emerald"
+                />
+                <IconHintButton
                   onClick={() => handleToggleOptionalFreeShippingAll(false)}
-                  className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
-                >
-                  Desativar Opcional
-                </button>
+                  hint="Desativar frete grátis opcional em todos"
+                  icon={<PackageX className="h-4 w-4" aria-hidden="true" />}
+                  variant="secondary"
+                />
               </div>
             ) : null}
           </div>
@@ -2305,17 +2307,14 @@ export function PricingCalculatorClient({
                 </select>
               ) : null}
 
-              <button
-                type="button"
+              <IconHintButton
                 onClick={openBulkProductsModal}
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-              >
-                <ListChecks className="h-4 w-4" aria-hidden="true" />
-                <span>Escolher Produtos em Massa</span>
-                <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                  {includedProductIds.length}/{products.length}
-                </span>
-              </button>
+                hint={`Escolher produtos em massa (${includedProductIds.length}/${products.length})`}
+                icon={<ListChecks className="h-4 w-4" aria-hidden="true" />}
+                badge={`${includedProductIds.length}/${products.length}`}
+                variant="indigo"
+                hintAlign="right"
+              />
 
               <p className="text-xs font-medium text-slate-500">
                 {calculatedRows.length} exibido(s)
@@ -2506,20 +2505,20 @@ export function PricingCalculatorClient({
                             placeholder="0.00"
                             className="h-10 w-28 rounded-lg border border-slate-300 bg-white px-2.5 text-right text-sm font-semibold tabular-nums text-slate-900"
                           />
-                          <button
-                            type="button"
+                          <IconHintButton
                             onClick={() =>
                               handleApplyTargetMarginSingle(row.product)
                             }
-                            title={`Sugerir preço (${formatPricingTargetLabel(
+                            hint={`Sugerir preço (${formatPricingTargetLabel(
                               pricingMode,
                               targetMargin
                             )})`}
-                            aria-label={`Sugerir preço para ${row.product.sku}`}
-                            className="inline-flex h-10 w-9 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 transition hover:bg-indigo-100"
-                          >
-                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
+                            icon={
+                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                            }
+                            variant="indigo"
+                            size="sm"
+                          />
                         </div>
                       </td>
 
@@ -2731,17 +2730,16 @@ export function PricingCalculatorClient({
                       </td>
 
                       <td className="px-3 py-3 text-center">
-                        <button
-                          type="button"
+                        <IconHintButton
                           onClick={() =>
                             handleRemoveProductFromTable(row.product.id)
                           }
-                          title={`Remover ${row.product.sku} da tabela`}
-                          aria-label={`Remover ${row.product.sku} da tabela`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600"
-                        >
-                          <X className="h-4 w-4" aria-hidden="true" />
-                        </button>
+                          hint={`Remover ${row.product.sku} desta tabela`}
+                          icon={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                          variant="danger"
+                          size="sm"
+                          hintAlign="right"
+                        />
                       </td>
                     </tr>
                   );

@@ -10,9 +10,12 @@ import {
   Table2,
   Trash2,
 } from "lucide-react";
-import Link from "next/link";
 import { useId, useMemo, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  IconHintButton,
+  IconHintLink,
+} from "@/components/ui/IconActionButton";
 import { formatDateTimePtBr } from "@/lib/date-format";
 import type { PricingTableStalenessDTO } from "@/lib/pricing-table-health";
 import type {
@@ -211,13 +214,14 @@ export function PricingTablesListClient({
           </p>
         </div>
 
-        <Link
+        <IconHintLink
           href="/calculadora"
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Nova Tabela na Calculadora</span>
-        </Link>
+          hint="Nova tabela na Calculadora"
+          icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+          variant="primary"
+          hintPosition="bottom"
+          hintAlign="right"
+        />
       </div>
 
       {staleCount > 0 ? (
@@ -516,45 +520,47 @@ export function PricingTablesListClient({
                       <td className="px-4 py-3 text-right align-top">
                         <div className="inline-flex items-center gap-1.5">
                           {canEdit && staleness?.isStale ? (
-                            <button
-                              type="button"
+                            <IconHintButton
                               onClick={() => handleRecalculate(table)}
                               disabled={recalculatingId !== null}
-                              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-600 disabled:opacity-60"
-                            >
-                              <RefreshCw
-                                className={`h-3.5 w-3.5 ${
-                                  isRecalculating ? "animate-spin" : ""
-                                }`}
+                              loading={isRecalculating}
+                              hint="Recalcular preços em 1 clique"
+                              icon={
+                                <RefreshCw
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                              }
+                              variant="amber"
+                              size="sm"
+                            />
+                          ) : null}
+                          <IconHintLink
+                            href={`/calculadora?tabela=${table.id}`}
+                            hint="Abrir na Calculadora"
+                            icon={
+                              <Calculator
+                                className="h-3.5 w-3.5"
                                 aria-hidden="true"
                               />
-                              <span>
-                                {isRecalculating ? "Recalculando..." : "Recalcular"}
-                              </span>
-                            </button>
-                          ) : null}
-                          <Link
-                            href={`/calculadora?tabela=${table.id}`}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                          >
-                            <Calculator
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                            <span>Abrir</span>
-                          </Link>
+                            }
+                            variant="indigo"
+                            size="sm"
+                          />
                           {canDelete ? (
-                            <button
-                              type="button"
+                            <IconHintButton
                               onClick={() => {
                                 setDeleteError(null);
                                 setDeleteTarget(table);
                               }}
-                              aria-label={`Excluir tabela ${table.name}`}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-red-600 transition hover:border-red-200 hover:bg-red-50"
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                            </button>
+                              hint={`Excluir tabela ${table.name}`}
+                              icon={
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              }
+                              variant="danger"
+                              size="sm"
+                              hintAlign="right"
+                            />
                           ) : null}
                         </div>
                       </td>

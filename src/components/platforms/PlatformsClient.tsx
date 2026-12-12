@@ -4,6 +4,7 @@ import { ImagePlus, Pencil, Plus, Search, Store, Trash2, Truck } from "lucide-re
 import Link from "next/link";
 import { useId, useState, type ChangeEvent, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { IconHintButton } from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
 import type { PlatformDTO } from "@/lib/serializers";
@@ -263,14 +264,14 @@ export function PlatformsClient({
         </div>
 
         {canCreate ? (
-          <button
-            type="button"
+          <IconHintButton
             onClick={openCreateModal}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Nova Plataforma</span>
-          </button>
+            hint="Cadastrar nova plataforma"
+            icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+            variant="primary"
+            hintPosition="bottom"
+            hintAlign="right"
+          />
         ) : null}
       </div>
 

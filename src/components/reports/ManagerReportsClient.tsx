@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Download,
   Info,
-  Loader2,
   Package,
   Search,
   ShieldAlert,
@@ -20,6 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { IconHintButton } from "@/components/ui/IconActionButton";
 import {
   buildManagerReport,
   type ManagerAlertSeverity,
@@ -492,19 +492,15 @@ export function ManagerReportsClient({
         </div>
 
         {canExport ? (
-          <button
-            type="button"
+          <IconHintButton
             onClick={handleExportExcel}
-            disabled={exporting}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-60"
-          >
-            {exporting ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Download className="h-4 w-4" aria-hidden="true" />
-            )}
-            <span>{exporting ? "Exportando..." : "Exportar Excel (.xlsx)"}</span>
-          </button>
+            loading={exporting}
+            hint="Exportar Relatório do Gestor (.xlsx)"
+            icon={<Download className="h-4 w-4" aria-hidden="true" />}
+            variant="emerald"
+            hintPosition="bottom"
+            hintAlign="right"
+          />
         ) : null}
       </div>
 

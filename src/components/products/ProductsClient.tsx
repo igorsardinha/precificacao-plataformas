@@ -19,6 +19,10 @@ import {
 import Link from "next/link";
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  IconHintButton,
+  IconHintLink,
+} from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
 import { calculateKitTotals, suggestKitSku } from "@/lib/kits";
@@ -666,44 +670,47 @@ export function ProductsClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
+        <div className="flex flex-wrap items-center gap-2">
+          <IconHintLink
             href="/produtos/negociacoes"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50"
-          >
-            <BadgePercent className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-            <span>Condições Comerciais</span>
-          </Link>
+            hint="Condições Comerciais"
+            icon={
+              <BadgePercent
+                className="h-4 w-4 text-emerald-600"
+                aria-hidden="true"
+              />
+            }
+            variant="secondary"
+            hintPosition="bottom"
+          />
 
           {allowImport ? (
-            <button
-              type="button"
+            <IconHintButton
               onClick={openImportModal}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100"
-            >
-              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-              <span>Importar Planilha</span>
-            </button>
+              hint="Importar produtos via planilha (.xlsx / .csv)"
+              icon={<FileSpreadsheet className="h-4 w-4" aria-hidden="true" />}
+              variant="emerald"
+              hintPosition="bottom"
+            />
           ) : null}
 
           {canCreate ? (
             <>
-              <button
-                type="button"
+              <IconHintButton
                 onClick={() => openCreateModal(true)}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100"
-              >
-                <Layers className="h-4 w-4" aria-hidden="true" />
-                <span>Novo Kit</span>
-              </button>
-              <button
-                type="button"
+                hint="Cadastrar novo Kit"
+                icon={<Layers className="h-4 w-4" aria-hidden="true" />}
+                variant="indigo"
+                hintPosition="bottom"
+              />
+              <IconHintButton
                 onClick={() => openCreateModal(false)}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Novo Produto</span>
-              </button>
+                hint="Cadastrar novo Produto"
+                icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+                variant="primary"
+                hintPosition="bottom"
+                hintAlign="right"
+              />
             </>
           ) : null}
         </div>
@@ -1007,27 +1014,31 @@ export function ProductsClient({
                         <td className="px-4 py-3 text-right">
                           <div className="inline-flex items-center gap-1.5">
                             {canEdit ? (
-                              <button
-                                type="button"
+                              <IconHintButton
                                 onClick={() => openEditModal(product)}
-                                aria-label={`Editar ${product.name}`}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                              >
-                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </button>
+                                hint={`Editar ${product.name}`}
+                                icon={
+                                  <Pencil className="h-4 w-4" aria-hidden="true" />
+                                }
+                                variant="secondary"
+                                size="sm"
+                                hintAlign="right"
+                              />
                             ) : null}
                             {canDelete ? (
-                              <button
-                                type="button"
+                              <IconHintButton
                                 onClick={() => {
                                   setDeleteError(null);
                                   setDeleteTarget(product);
                                 }}
-                                aria-label={`Excluir ${product.name}`}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-red-600 transition hover:border-red-200 hover:bg-red-50"
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </button>
+                                hint={`Excluir ${product.name}`}
+                                icon={
+                                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                }
+                                variant="danger"
+                                size="sm"
+                                hintAlign="right"
+                              />
                             ) : null}
                           </div>
                         </td>
