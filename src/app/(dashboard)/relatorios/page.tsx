@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
+  serializeFeeTable,
   serializePlatform,
   serializePricingTable,
   serializeProduct,
@@ -125,6 +126,15 @@ export default async function RelatoriosPage({
             },
           },
         },
+        feeTables: {
+          where: { active: true },
+          orderBy: { id: "asc" },
+          include: {
+            rules: {
+              orderBy: { priceMin: "asc" },
+            },
+          },
+        },
       },
     }),
     prisma.productPlatformPrice.findMany({
@@ -137,6 +147,9 @@ export default async function RelatoriosPage({
           select: { id: true, name: true, slug: true, color: true },
         },
         shippingTable: {
+          select: { id: true, name: true },
+        },
+        feeTable: {
           select: { id: true, name: true },
         },
         tableType: {
@@ -179,6 +192,7 @@ export default async function RelatoriosPage({
       platforms={platformsRaw.map((platform) => ({
         ...serializePlatform(platform),
         shippingTables: platform.shippingTables.map(serializeShippingTable),
+        feeTables: platform.feeTables.map(serializeFeeTable),
       }))}
       savedPrices={savedPricesRaw.map(serializeProductPlatformPrice)}
       pricingTables={pricingTablesRaw.map(serializePricingTable)}

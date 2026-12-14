@@ -10,6 +10,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { loadSerializedProductsMap } from "@/lib/product-queries";
 import {
+  serializeFeeTable,
   serializePlatform,
   serializePricingOption,
   serializePricingTable,
@@ -60,6 +61,9 @@ export default async function PricingTablesListPage({
           shippingTable: {
             select: { id: true, name: true },
           },
+          feeTable: {
+            select: { id: true, name: true },
+          },
           tableType: {
             select: { id: true, name: true },
           },
@@ -89,6 +93,15 @@ export default async function PricingTablesListPage({
               },
             },
           },
+          feeTables: {
+            where: { active: true },
+            orderBy: { id: "asc" },
+            include: {
+              rules: {
+                orderBy: { priceMin: "asc" },
+              },
+            },
+          },
         },
       }),
       prisma.pricingTableType.findMany({
@@ -108,6 +121,7 @@ export default async function PricingTablesListPage({
     platformsWithShippingMap.set(p.id, {
       ...serializePlatform(p),
       shippingTables: p.shippingTables.map(serializeShippingTable),
+      feeTables: p.feeTables.map(serializeFeeTable),
     });
   }
 

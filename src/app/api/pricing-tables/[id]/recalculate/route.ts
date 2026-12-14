@@ -11,6 +11,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { loadSerializedProductsMap } from "@/lib/product-queries";
 import {
+  serializeFeeTable,
   serializePlatform,
   serializePricingTable,
   serializeShippingTable,
@@ -47,6 +48,9 @@ export async function POST(request: Request, context: RouteContext) {
           select: { id: true, name: true, slug: true, color: true },
         },
         shippingTable: {
+          select: { id: true, name: true },
+        },
+        feeTable: {
           select: { id: true, name: true },
         },
         tableType: {
@@ -92,6 +96,15 @@ export async function POST(request: Request, context: RouteContext) {
               },
             },
           },
+          feeTables: {
+            where: { active: true },
+            orderBy: { id: "asc" },
+            include: {
+              rules: {
+                orderBy: { priceMin: "asc" },
+              },
+            },
+          },
         },
       }),
       getSystemParameters(),
@@ -107,6 +120,7 @@ export async function POST(request: Request, context: RouteContext) {
       platformsMap.set(p.id, {
         ...serializePlatform(p),
         shippingTables: p.shippingTables.map(serializeShippingTable),
+        feeTables: p.feeTables.map(serializeFeeTable),
       });
     }
 
@@ -145,6 +159,7 @@ export async function POST(request: Request, context: RouteContext) {
           await syncProductPlatformPricesBatch(tx, {
             platformId: tableDto.platformId,
             shippingTableId: tableDto.shippingTableId,
+            feeTableId: tableDto.feeTableId ?? null,
             items: recalculatedItems.map((item) => ({
               productId: item.productId,
               salePrice: item.salePrice,
@@ -162,6 +177,9 @@ export async function POST(request: Request, context: RouteContext) {
               select: { id: true, name: true, slug: true, color: true },
             },
             shippingTable: {
+              select: { id: true, name: true },
+            },
+            feeTable: {
               select: { id: true, name: true },
             },
             tableType: {

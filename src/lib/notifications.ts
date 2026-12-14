@@ -183,6 +183,11 @@ export async function getHeaderNotificationsForUser(
               customFreight: true,
               product: { select: { costPrice: true } },
               platform: { select: { commissionRate: true, fixedFee: true } },
+              feeTable: {
+                include: {
+                  rules: { orderBy: { priceMin: "asc" } },
+                },
+              },
             },
           })
         : Promise.resolve([]),
@@ -191,6 +196,9 @@ export async function getHeaderNotificationsForUser(
             include: {
               platform: {
                 select: { id: true, name: true, slug: true, color: true },
+              },
+              feeTable: {
+                select: { id: true, name: true },
               },
               items: {
                 orderBy: { productId: "asc" },
@@ -206,11 +214,38 @@ export async function getHeaderNotificationsForUser(
 
     let lossPricesCount = 0;
     for (const row of savedPricesForLossCheck) {
+      const feeTable = row.feeTable
+        ? {
+            meta: {
+              id: row.feeTable.id,
+              name: row.feeTable.name,
+              sellerType: row.feeTable.sellerType,
+              extraPercentRate: Number(row.feeTable.extraPercentRate),
+              extraPercentMaxCap:
+                row.feeTable.extraPercentMaxCap !== null
+                  ? Number(row.feeTable.extraPercentMaxCap)
+                  : null,
+              fixedFeeHalfPriceBelow:
+                row.feeTable.fixedFeeHalfPriceBelow !== null
+                  ? Number(row.feeTable.fixedFeeHalfPriceBelow)
+                  : null,
+            },
+            rules: row.feeTable.rules.map((rule) => ({
+              id: rule.id,
+              priceMin: Number(rule.priceMin),
+              priceMax: rule.priceMax !== null ? Number(rule.priceMax) : null,
+              commissionRate: Number(rule.commissionRate),
+              fixedFee: Number(rule.fixedFee),
+            })),
+          }
+        : null;
+
       const calc = calculatePricingRow({
         costPrice: Number(row.product.costPrice),
         salePrice: Number(row.salePrice),
         commissionRate: Number(row.platform.commissionRate),
         fixedFee: Number(row.platform.fixedFee),
+        feeTable,
         freight: Number(row.customFreight ?? 0),
         taxRateOnCost: sysParams.defaultTaxRateOnCost,
       });

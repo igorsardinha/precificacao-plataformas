@@ -11,6 +11,7 @@ import {
 import { hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
+  serializeFeeTable,
   serializePlatform,
   serializePricingTable,
   serializeProduct,
@@ -140,6 +141,15 @@ export async function POST(request: Request) {
               },
             },
           },
+          feeTables: {
+            where: { active: true },
+            orderBy: { id: "asc" },
+            include: {
+              rules: {
+                orderBy: { priceMin: "asc" },
+              },
+            },
+          },
         },
       }),
       prisma.productPlatformPrice.findMany({
@@ -152,6 +162,7 @@ export async function POST(request: Request) {
             select: { id: true, name: true, slug: true, color: true },
           },
           shippingTable: { select: { id: true, name: true } },
+          feeTable: { select: { id: true, name: true } },
           tableType: { select: { id: true, name: true } },
           pricingType: { select: { id: true, name: true } },
           createdBy: { select: { id: true, name: true } },
@@ -179,6 +190,7 @@ export async function POST(request: Request) {
     const platforms = platformsRaw.map((platform) => ({
       ...serializePlatform(platform),
       shippingTables: platform.shippingTables.map(serializeShippingTable),
+      feeTables: platform.feeTables.map(serializeFeeTable),
     }));
     const savedPrices = savedPricesRaw.map(serializeProductPlatformPrice);
     const pricingTables = pricingTablesRaw.map(serializePricingTable);

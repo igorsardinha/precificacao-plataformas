@@ -22,7 +22,7 @@ export default async function PlataformasPage() {
     orderBy: [{ active: "desc" }, { name: "asc" }],
     include: {
       _count: {
-        select: { shippingTables: true },
+        select: { shippingTables: true, feeTables: true },
       },
     },
   });

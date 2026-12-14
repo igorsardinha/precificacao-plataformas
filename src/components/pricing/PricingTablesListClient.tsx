@@ -442,7 +442,12 @@ export function PricingTablesListClient({
                         </span>
                         {table.shippingTableName ? (
                           <p className="mt-1 text-xs text-slate-500">
-                            {table.shippingTableName}
+                            Frete: {table.shippingTableName}
+                          </p>
+                        ) : null}
+                        {table.feeTableName ? (
+                          <p className="mt-0.5 text-xs text-indigo-600">
+                            Taxas: {table.feeTableName}
                           </p>
                         ) : null}
                       </td>

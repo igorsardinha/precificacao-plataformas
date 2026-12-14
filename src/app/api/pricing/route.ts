@@ -45,7 +45,8 @@ export async function POST(request: Request) {
     const data = pricingSaveBatchSchema.parse(body);
 
     const shippingTableId = data.shippingTableId ?? null;
-    const [platform, table] = await Promise.all([
+    const feeTableId = data.feeTableId ?? null;
+    const [platform, table, feeTable] = await Promise.all([
       prisma.platform.findUnique({
         where: { id: data.platformId },
         select: { id: true },
@@ -53,6 +54,12 @@ export async function POST(request: Request) {
       shippingTableId !== null
         ? prisma.shippingTable.findUnique({
             where: { id: shippingTableId },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      feeTableId !== null
+        ? prisma.feeTable.findFirst({
+            where: { id: feeTableId, platformId: data.platformId },
             select: { id: true },
           })
         : Promise.resolve(null),
@@ -72,11 +79,19 @@ export async function POST(request: Request) {
       );
     }
 
+    if (feeTableId !== null && !feeTable) {
+      return NextResponse.json(
+        { error: "Tabela de taxas variáveis selecionada não pertence à plataforma." },
+        { status: 400 }
+      );
+    }
+
     await prisma.$transaction(
       async (tx) => {
         await syncProductPlatformPricesBatch(tx, {
           platformId: data.platformId,
           shippingTableId,
+          feeTableId,
           items: data.items,
         });
       },
@@ -96,7 +111,7 @@ export async function POST(request: Request) {
       entity: "pricing",
       entityId: data.platformId,
       summary: `Salvou preços de ${data.items.length} produto(s) na calculadora (plataforma #${data.platformId}).`,
-      details: { platformId: data.platformId, shippingTableId, itemCount: data.items.length },
+      details: { platformId: data.platformId, shippingTableId, feeTableId, itemCount: data.items.length },
       request,
     });
 

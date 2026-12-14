@@ -1,4 +1,6 @@
 import type {
+  FeeRule,
+  FeeTable,
   Platform,
   PricingTable,
   PricingTableItem,
@@ -11,6 +13,7 @@ import type {
   SpecialNegotiation,
   User,
 } from "@prisma/client";
+import { normalizeFeeSellerType, type FeeSellerType } from "./fees";
 import {
   resolveProductCost,
   type NegotiationRuleInput,
@@ -98,6 +101,7 @@ export interface PlatformDTO {
   notes: string | null;
   active: boolean;
   shippingTableCount?: number;
+  feeTableCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -131,6 +135,33 @@ export interface ShippingTableDTO {
   createdAt: string;
   updatedAt: string;
   rules: ShippingCostRuleDTO[];
+}
+
+export interface FeeRuleDTO {
+  id: number;
+  tableId: number;
+  priceMin: number;
+  priceMax: number | null;
+  commissionRate: number;
+  fixedFee: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FeeTableDTO {
+  id: number;
+  platformId: number;
+  name: string;
+  slug: string;
+  description: string | null;
+  sellerType: FeeSellerType;
+  extraPercentRate: number;
+  extraPercentMaxCap: number | null;
+  fixedFeeHalfPriceBelow: number | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  rules: FeeRuleDTO[];
 }
 
 interface RawNegotiationSelection {
@@ -297,7 +328,9 @@ export function serializeSpecialNegotiation(
 }
 
 export function serializePlatform(
-  platform: Platform & { _count?: { shippingTables?: number } }
+  platform: Platform & {
+    _count?: { shippingTables?: number; feeTables?: number };
+  }
 ): PlatformDTO {
   return {
     id: platform.id,
@@ -310,6 +343,7 @@ export function serializePlatform(
     notes: platform.notes,
     active: platform.active,
     shippingTableCount: platform._count?.shippingTables,
+    feeTableCount: platform._count?.feeTables,
     createdAt: platform.createdAt.toISOString(),
     updatedAt: platform.updatedAt.toISOString(),
   };
@@ -358,11 +392,51 @@ export function serializeShippingTable(
   };
 }
 
+export function serializeFeeRule(rule: FeeRule): FeeRuleDTO {
+  return {
+    id: rule.id,
+    tableId: rule.tableId,
+    priceMin: Number(rule.priceMin),
+    priceMax: rule.priceMax !== null ? Number(rule.priceMax) : null,
+    commissionRate: Number(rule.commissionRate),
+    fixedFee: Number(rule.fixedFee),
+    createdAt: rule.createdAt.toISOString(),
+    updatedAt: rule.updatedAt.toISOString(),
+  };
+}
+
+export function serializeFeeTable(
+  table: FeeTable & { rules?: FeeRule[] }
+): FeeTableDTO {
+  return {
+    id: table.id,
+    platformId: table.platformId,
+    name: table.name,
+    slug: table.slug,
+    description: table.description,
+    sellerType: normalizeFeeSellerType(table.sellerType),
+    extraPercentRate: Number(table.extraPercentRate),
+    extraPercentMaxCap:
+      table.extraPercentMaxCap !== null
+        ? Number(table.extraPercentMaxCap)
+        : null,
+    fixedFeeHalfPriceBelow:
+      table.fixedFeeHalfPriceBelow !== null
+        ? Number(table.fixedFeeHalfPriceBelow)
+        : null,
+    active: table.active,
+    createdAt: table.createdAt.toISOString(),
+    updatedAt: table.updatedAt.toISOString(),
+    rules: (table.rules ?? []).map(serializeFeeRule),
+  };
+}
+
 export interface ProductPlatformPriceDTO {
   id: number;
   productId: number;
   platformId: number;
   shippingTableId: number | null;
+  feeTableId?: number | null;
   salePrice: number;
   customFreight: number | null;
   offerOptionalFreeShipping: boolean;
@@ -377,6 +451,7 @@ export function serializeProductPlatformPrice(
     productId: price.productId,
     platformId: price.platformId,
     shippingTableId: price.shippingTableId,
+    feeTableId: price.feeTableId ?? null,
     salePrice: Number(price.salePrice),
     customFreight:
       price.customFreight !== null ? Number(price.customFreight) : null,
@@ -433,6 +508,8 @@ export interface PricingTableDTO {
   };
   shippingTableId: number | null;
   shippingTableName: string | null;
+  feeTableId?: number | null;
+  feeTableName?: string | null;
   tableTypeId: number | null;
   tableTypeName: string | null;
   pricingTypeId: number | null;
@@ -481,6 +558,7 @@ export function serializePricingTable(
   table: PricingTable & {
     platform: Pick<Platform, "id" | "name" | "slug" | "color">;
     shippingTable?: Pick<ShippingTable, "id" | "name"> | null;
+    feeTable?: Pick<FeeTable, "id" | "name"> | null;
     tableType?: Pick<PricingTableType, "id" | "name"> | null;
     pricingType?: Pick<PricingType, "id" | "name"> | null;
     createdBy?: Pick<User, "id" | "name"> | null;
@@ -502,6 +580,8 @@ export function serializePricingTable(
     },
     shippingTableId: table.shippingTableId,
     shippingTableName: table.shippingTable?.name ?? null,
+    feeTableId: table.feeTableId ?? null,
+    feeTableName: table.feeTable?.name ?? null,
     tableTypeId: table.tableTypeId,
     tableTypeName: table.tableType?.name ?? null,
     pricingTypeId: table.pricingTypeId,

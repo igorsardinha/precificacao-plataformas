@@ -17,6 +17,7 @@ export type AuditEntity =
   | "negotiation"
   | "platform"
   | "shipping_table"
+  | "fee_table"
   | "pricing"
   | "pricing_table"
   | "pricing_option"
@@ -43,6 +44,7 @@ export const AUDIT_ENTITY_LABELS: Record<AuditEntity, string> = {
   negotiation: "Condições Comerciais",
   platform: "Plataformas",
   shipping_table: "Tabelas de Frete",
+  fee_table: "Tabelas de Taxas",
   pricing: "Precificação",
   pricing_table: "Tabelas Salvas",
   pricing_option: "Tipos de Precificação",

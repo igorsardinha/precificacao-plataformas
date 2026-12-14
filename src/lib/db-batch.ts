@@ -37,10 +37,12 @@ export async function syncProductPlatformPricesBatch(
   params: {
     platformId: number;
     shippingTableId: number | null;
+    feeTableId?: number | null;
     items: readonly ProductPlatformPriceBatchItem[];
   }
 ): Promise<void> {
   const { platformId, shippingTableId, items } = params;
+  const feeTableId = params.feeTableId ?? null;
   if (items.length === 0) return;
 
   const deduped = new Map<number, ProductPlatformPriceBatchItem>();
@@ -75,6 +77,7 @@ export async function syncProductPlatformPricesBatch(
           ${item.productId}::integer,
           ${platformId}::integer,
           ${shippingTableId}::integer,
+          ${feeTableId}::integer,
           ${item.salePrice}::numeric(10, 2),
           ${item.customFreight ?? null}::numeric(10, 2),
           ${item.offerOptionalFreeShipping}::boolean,
@@ -88,6 +91,7 @@ export async function syncProductPlatformPricesBatch(
         "productId",
         "platformId",
         "shippingTableId",
+        "feeTableId",
         "salePrice",
         "customFreight",
         "offerOptionalFreeShipping",
@@ -98,6 +102,7 @@ export async function syncProductPlatformPricesBatch(
       ON CONFLICT ("productId", "platformId")
       DO UPDATE SET
         "shippingTableId" = EXCLUDED."shippingTableId",
+        "feeTableId" = EXCLUDED."feeTableId",
         "salePrice" = EXCLUDED."salePrice",
         "customFreight" = EXCLUDED."customFreight",
         "offerOptionalFreeShipping" = EXCLUDED."offerOptionalFreeShipping",

@@ -5,6 +5,7 @@ import { hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { PRODUCT_FULL_INCLUDE } from "@/lib/product-queries";
 import {
+  serializeFeeTable,
   serializePlatform,
   serializeProduct,
   serializeProductPlatformPrice,
@@ -48,6 +49,15 @@ export default async function MatrizComparativaPage() {
             },
           },
         },
+        feeTables: {
+          where: { active: true },
+          orderBy: { id: "asc" },
+          include: {
+            rules: {
+              orderBy: { priceMin: "asc" },
+            },
+          },
+        },
       },
     }),
     prisma.productPlatformPrice.findMany({
@@ -62,6 +72,7 @@ export default async function MatrizComparativaPage() {
       platforms={platformsRaw.map((p) => ({
         ...serializePlatform(p),
         shippingTables: p.shippingTables.map(serializeShippingTable),
+        feeTables: p.feeTables.map(serializeFeeTable),
       }))}
       savedPrices={savedPricesRaw.map(serializeProductPlatformPrice)}
       systemParameters={systemParameters}

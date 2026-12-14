@@ -1,4 +1,8 @@
 import {
+  resolveFeeForPrice,
+  type FeeTableCalculationInput,
+} from "./fees";
+import {
   findShippingCost,
   type ShippingRuleLike,
   type ShippingTableMetaLike,
@@ -16,6 +20,7 @@ export interface PricingCalculationInput {
   salePrice: number;
   commissionRate: number;
   fixedFee: number;
+  feeTable?: FeeTableCalculationInput | null;
   freight: number;
   taxRateOnCost?: number;
   otherAdditions?: number;
@@ -43,6 +48,7 @@ export interface SuggestSalePriceBaseInput {
   costPrice: number;
   commissionRate: number;
   fixedFee: number;
+  feeTable?: FeeTableCalculationInput | null;
   taxRateOnCost?: number;
   otherAdditions?: number;
   otherAdditionsType?: AdjustmentMode;
@@ -73,6 +79,10 @@ export interface SuggestSalePriceUnifiedInput extends SuggestSalePriceBaseInput 
 
 function round2(value: number): number {
   return Number((Math.round(value * 100) / 100).toFixed(2));
+}
+
+function ceil2(value: number): number {
+  return Number((Math.ceil((value - 1e-9) * 100) / 100).toFixed(2));
 }
 
 export function applyPriceRounding(
@@ -138,7 +148,14 @@ export function calculatePricingRow(
       : 10;
 
   const feeValue =
-    salePrice > 0 ? round2(salePrice * (commissionRate / 100) + fixedFee) : 0;
+    salePrice > 0
+      ? input.feeTable
+        ? resolveFeeForPrice(input.feeTable, salePrice, {
+            commissionRate,
+            fixedFee,
+          }).totalFeeValue
+        : round2(salePrice * (commissionRate / 100) + fixedFee)
+      : 0;
   const freightValue =
     salePrice > 0 ? round2(Math.max(0, Number(input.freight) || 0)) : 0;
 
@@ -225,6 +242,178 @@ export function suggestSalePrice(
   const extraFixedValue =
     (addMode === "fixed" ? addAmt : 0) + (discMode === "fixed" ? discAmt : 0);
 
+  const costMultiplier =
+    input.pricingMode === "markup_net"
+      ? 1 + taxRateOnCost / 100 + targetValue / 100
+      : 1 + taxRateOnCost / 100;
+
+  const resolveFreightAt = (price: number, fallbackValue: number): number => {
+    if (input.resolveFreight) {
+      const resolved = input.resolveFreight(price);
+      if (resolved !== null) {
+        return resolved;
+      }
+    } else if (input.shippingTable) {
+      const lookup = findShippingCost(
+        input.shippingTable.meta,
+        input.shippingTable.rules,
+        {
+          price,
+          weightKg: input.shippingTable.weightKg,
+          widthCm: input.shippingTable.widthCm,
+          lengthCm: input.shippingTable.lengthCm,
+          heightCm: input.shippingTable.heightCm,
+          useVolumetricWeight: input.volumetricConfig?.useVolumetricWeight,
+          volumetricDivisor: input.volumetricConfig?.volumetricDivisor,
+        }
+      );
+
+      if (lookup.matched && lookup.finalCost !== null) {
+        return lookup.finalCost;
+      }
+    }
+
+    return fallbackValue;
+  };
+
+  const hasDynamicFreight = Boolean(input.resolveFreight || input.shippingTable);
+
+  if (input.feeTable) {
+    const feeTable = input.feeTable;
+    const sortedRules =
+      feeTable.rules.length > 0
+        ? [...feeTable.rules].sort((a, b) => a.priceMin - b.priceMin)
+        : [{ priceMin: 0, priceMax: null, commissionRate, fixedFee }];
+
+    const tableExtraRate = Math.max(0, Number(feeTable.meta.extraPercentRate) || 0);
+    const tableExtraCap =
+      feeTable.meta.extraPercentMaxCap !== null &&
+      feeTable.meta.extraPercentMaxCap !== undefined
+        ? Math.max(0, Number(feeTable.meta.extraPercentMaxCap) || 0)
+        : null;
+    const halfBelow =
+      feeTable.meta.fixedFeeHalfPriceBelow !== null &&
+      feeTable.meta.fixedFeeHalfPriceBelow !== undefined
+        ? Math.max(0, Number(feeTable.meta.fixedFeeHalfPriceBelow) || 0)
+        : null;
+
+    const candidateSet = new Set<number>();
+
+    const pushCandidate = (raw: number) => {
+      if (!Number.isFinite(raw) || raw <= 0) return;
+      const base = ceil2(raw);
+      const rounded = applyPriceRounding(base, roundingMode);
+      if (rounded > 0) candidateSet.add(rounded);
+      const nudged = applyPriceRounding(round2(base + 0.01), roundingMode);
+      if (nudged > 0) candidateSet.add(nudged);
+    };
+
+    const solveLinearRegime = (
+      effCommissionRate: number,
+      effFixedFee: number,
+      initialPriceHint: number
+    ) => {
+      const denom =
+        input.pricingMode === "markup_net"
+          ? 1 - effCommissionRate / 100 - extraPercentRate / 100
+          : 1 -
+            effCommissionRate / 100 -
+            extraPercentRate / 100 -
+            targetValue / 100;
+
+      if (denom <= 0.0001) return;
+      if (costMultiplier <= 0 && effFixedFee <= 0 && extraFixedValue <= 0) {
+        return;
+      }
+
+      let freight = Math.max(0, Number(input.fallbackFreight) || 0);
+      if (hasDynamicFreight) {
+        freight = resolveFreightAt(Math.max(1, initialPriceHint), freight);
+      }
+
+      const calcFromFreight = (currentFreight: number) =>
+        ceil2(
+          (costPrice * costMultiplier +
+            effFixedFee +
+            currentFreight +
+            extraFixedValue) /
+            denom
+        );
+
+      let candidatePrice = calcFromFreight(freight);
+      if (hasDynamicFreight) {
+        for (let step = 0; step < 8; step += 1) {
+          freight = resolveFreightAt(candidatePrice, freight);
+          const nextPrice = calcFromFreight(freight);
+          if (Math.abs(nextPrice - candidatePrice) < 0.01) {
+            candidatePrice = nextPrice;
+            break;
+          }
+          candidatePrice = nextPrice;
+        }
+      }
+
+      pushCandidate(candidatePrice);
+    };
+
+    for (const rule of sortedRules) {
+      const ruleMin = Math.max(0, Number(rule.priceMin) || 0);
+      const rComm = Math.max(0, Number(rule.commissionRate) || 0);
+      const rFixed = Math.max(0, Number(rule.fixedFee) || 0);
+
+      if (ruleMin > 0) {
+        pushCandidate(ruleMin);
+      }
+
+      solveLinearRegime(rComm + tableExtraRate, rFixed, ruleMin);
+      if (tableExtraRate > 0 && tableExtraCap !== null) {
+        solveLinearRegime(rComm, rFixed + tableExtraCap, ruleMin);
+      }
+      if (halfBelow !== null && halfBelow > 0 && ruleMin < halfBelow) {
+        solveLinearRegime(rComm + 50 + tableExtraRate, 0, Math.min(ruleMin, 1));
+        if (tableExtraRate > 0 && tableExtraCap !== null) {
+          solveLinearRegime(rComm + 50, tableExtraCap, Math.min(ruleMin, 1));
+        }
+      }
+    }
+
+    const sortedCandidates = Array.from(candidateSet).sort((a, b) => a - b);
+    const defaultFreight = Math.max(0, Number(input.fallbackFreight) || 0);
+
+    for (const candidatePrice of sortedCandidates) {
+      const freight = hasDynamicFreight
+        ? resolveFreightAt(candidatePrice, defaultFreight)
+        : defaultFreight;
+
+      const calc = calculatePricingRow({
+        costPrice,
+        salePrice: candidatePrice,
+        commissionRate,
+        fixedFee,
+        feeTable,
+        freight,
+        taxRateOnCost,
+        otherAdditions: input.otherAdditions,
+        otherAdditionsType: input.otherAdditionsType,
+        otherDiscounts: input.otherDiscounts,
+        otherDiscountsType: input.otherDiscountsType,
+      });
+
+      const meetsTarget =
+        input.pricingMode === "markup_net"
+          ? costPrice > 0
+            ? calc.markupPercent >= targetValue - 0.05
+            : calc.netProfit >= -0.01
+          : calc.profitMarginPercent >= targetValue - 0.05;
+
+      if (meetsTarget) {
+        return candidatePrice;
+      }
+    }
+
+    return null;
+  }
+
   const denominator =
     input.pricingMode === "markup_net"
       ? 1 - commissionRate / 100 - extraPercentRate / 100
@@ -236,11 +425,6 @@ export function suggestSalePrice(
   if (denominator <= 0.0001) {
     return null;
   }
-
-  const costMultiplier =
-    input.pricingMode === "markup_net"
-      ? 1 + taxRateOnCost / 100 + targetValue / 100
-      : 1 + taxRateOnCost / 100;
 
   if (costMultiplier <= 0 && fixedFee <= 0 && extraFixedValue <= 0) {
     return null;
@@ -258,32 +442,9 @@ export function suggestSalePrice(
 
   let candidatePrice = computeCandidate(freight);
 
-  if (input.resolveFreight || input.shippingTable) {
+  if (hasDynamicFreight) {
     for (let step = 0; step < 8; step += 1) {
-      if (input.resolveFreight) {
-        const resolved = input.resolveFreight(candidatePrice);
-        if (resolved !== null) {
-          freight = resolved;
-        }
-      } else if (input.shippingTable) {
-        const lookup = findShippingCost(
-          input.shippingTable.meta,
-          input.shippingTable.rules,
-          {
-            price: candidatePrice,
-            weightKg: input.shippingTable.weightKg,
-            widthCm: input.shippingTable.widthCm,
-            lengthCm: input.shippingTable.lengthCm,
-            heightCm: input.shippingTable.heightCm,
-            useVolumetricWeight: input.volumetricConfig?.useVolumetricWeight,
-            volumetricDivisor: input.volumetricConfig?.volumetricDivisor,
-          }
-        );
-
-        if (lookup.matched && lookup.finalCost !== null) {
-          freight = lookup.finalCost;
-        }
-      }
+      freight = resolveFreightAt(candidatePrice, freight);
 
       const nextPrice = computeCandidate(freight);
       if (Math.abs(nextPrice - candidatePrice) < 0.01) {

@@ -42,6 +42,9 @@ export async function GET(request: Request) {
         shippingTable: {
           select: { id: true, name: true },
         },
+        feeTable: {
+          select: { id: true, name: true },
+        },
         tableType: {
           select: { id: true, name: true },
         },
@@ -77,6 +80,7 @@ export async function POST(request: Request) {
     const data = pricingTableSaveSchema.parse(body);
 
     const shippingTableId = data.shippingTableId ?? null;
+    const feeTableId = data.feeTableId ?? null;
     const tableTypeId = data.tableTypeId ?? null;
     const pricingTypeId = data.pricingTypeId ?? null;
 
@@ -90,6 +94,7 @@ export async function POST(request: Request) {
     const [
       platform,
       shippingTable,
+      feeTable,
       tableType,
       pricingType,
       existingProducts,
@@ -101,6 +106,12 @@ export async function POST(request: Request) {
       shippingTableId !== null
         ? prisma.shippingTable.findUnique({
             where: { id: shippingTableId },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      feeTableId !== null
+        ? prisma.feeTable.findFirst({
+            where: { id: feeTableId, platformId: data.platformId },
             select: { id: true },
           })
         : Promise.resolve(null),
@@ -136,6 +147,12 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    if (feeTableId !== null && !feeTable) {
+      return NextResponse.json(
+        { error: "Tabela de taxas variáveis selecionada não pertence à plataforma." },
+        { status: 400 }
+      );
+    }
     if (tableTypeId !== null && !tableType) {
       return NextResponse.json(
         { error: "Tipo de tabela selecionado não encontrado." },
@@ -168,6 +185,7 @@ export async function POST(request: Request) {
             description: data.description ?? null,
             platformId: data.platformId,
             shippingTableId,
+            feeTableId,
             tableTypeId,
             pricingTypeId,
             commissionRate: data.commissionRate,
@@ -207,6 +225,7 @@ export async function POST(request: Request) {
           await syncProductPlatformPricesBatch(tx, {
             platformId: data.platformId,
             shippingTableId,
+            feeTableId,
             items: allItems,
           });
         }
@@ -218,6 +237,9 @@ export async function POST(request: Request) {
               select: { id: true, name: true, slug: true, color: true },
             },
             shippingTable: {
+              select: { id: true, name: true },
+            },
+            feeTable: {
               select: { id: true, name: true },
             },
             tableType: {

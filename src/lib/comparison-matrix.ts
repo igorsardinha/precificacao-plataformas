@@ -1,4 +1,8 @@
 import {
+  resolveFeeTableForSelection,
+  type FeeTableCalculationInput,
+} from "./fees";
+import {
   classifyMargin,
   resolveFreightValue,
   type MarginHealthStatus,
@@ -88,11 +92,15 @@ export function buildSkuPlatformMatrix(input: {
 
   const shippingTableById = new Map<number, ShippingTableDTO>();
   const ownerPlatformByTableId = new Map<number, PlatformWithShippingDTO>();
+  const feeTableById = new Map<number, FeeTableCalculationInput>();
 
   for (const platform of input.platforms) {
     for (const shippingTable of platform.shippingTables) {
       shippingTableById.set(shippingTable.id, shippingTable);
       ownerPlatformByTableId.set(shippingTable.id, platform);
+    }
+    for (const feeTable of platform.feeTables ?? []) {
+      feeTableById.set(feeTable.id, { meta: feeTable, rules: feeTable.rules });
     }
   }
 
@@ -157,11 +165,18 @@ export function buildSkuPlatformMatrix(input: {
         volumetricConfig,
       });
 
+      const feeTable = resolveFeeTableForSelection(
+        platform,
+        saved.feeTableId,
+        feeTableById
+      );
+
       const calc = calculatePricingRow({
         costPrice: product.effectiveCostPrice,
         salePrice: saved.salePrice,
         commissionRate: platform.commissionRate,
         fixedFee: platform.fixedFee,
+        feeTable,
         freight,
         taxRateOnCost: defaultTaxRateOnCost,
       });

@@ -469,6 +469,95 @@ export const shippingTableCopySchema = z.object({
   active: z.boolean().default(true),
 });
 
+export const feeTableCreateSchema = z.object({
+  name: z
+    .string({ error: "Nome da tabela de taxas é obrigatório." })
+    .trim()
+    .min(2, "Nome da tabela deve ter pelo menos 2 caracteres.")
+    .max(120, "Nome da tabela deve ter no máximo 120 caracteres."),
+  slug: z
+    .string()
+    .trim()
+    .max(120, "Slug deve ter no máximo 120 caracteres.")
+    .optional()
+    .transform((val) => (val ? slugify(val) : undefined)),
+  description: z
+    .string()
+    .trim()
+    .max(500, "Descrição deve ter no máximo 500 caracteres.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  sellerType: z.enum(["geral", "cnpj", "cpf"]).default("geral"),
+  extraPercentRate: nonNegativeNumber("Taxa adicional (%)")
+    .max(100, "Taxa adicional (%) deve estar entre 0% e 100%.")
+    .default(0),
+  extraPercentMaxCap: nullableNonNegative("Teto da taxa adicional (R$)").default(
+    null
+  ),
+  fixedFeeHalfPriceBelow: nullableNonNegative(
+    "Taxa fixa de 50% abaixo de (R$)"
+  ).default(null),
+  active: z.boolean().default(true),
+});
+
+export const feeTableUpdateSchema = feeTableCreateSchema
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Informe ao menos um campo para atualização.",
+  });
+
+export const feeRuleSchema = z
+  .object({
+    priceMin: nonNegativeNumber("Preço mínimo (R$)"),
+    priceMax: nullableNonNegative("Preço máximo (R$)").default(null),
+    commissionRate: nonNegativeNumber("Comissão (%)").max(
+      100,
+      "Comissão deve estar entre 0% e 100%."
+    ),
+    fixedFee: nonNegativeNumber("Taxa fixa (R$)").default(0),
+  })
+  .refine(
+    (data) => data.priceMax === null || data.priceMax >= data.priceMin,
+    {
+      message: "O preço máximo deve ser maior ou igual ao preço mínimo.",
+      path: ["priceMax"],
+    }
+  );
+
+export const feeRuleUpdateSchema = z
+  .object({
+    priceMin: nonNegativeNumber("Preço mínimo (R$)").optional(),
+    priceMax: nullableNonNegative("Preço máximo (R$)").optional(),
+    commissionRate: nonNegativeNumber("Comissão (%)")
+      .max(100, "Comissão deve estar entre 0% e 100%.")
+      .optional(),
+    fixedFee: nonNegativeNumber("Taxa fixa (R$)").optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Informe ao menos um campo para atualização.",
+  })
+  .refine(
+    (data) =>
+      data.priceMin === undefined ||
+      data.priceMax === undefined ||
+      data.priceMax === null ||
+      data.priceMax >= data.priceMin,
+    {
+      message: "O preço máximo deve ser maior ou igual ao preço mínimo.",
+      path: ["priceMax"],
+    }
+  );
+
+export const feeTablePresetSchema = z.object({
+  presetId: z.enum([
+    "shopee-2026-cnpj",
+    "shopee-2026-cpf-alto-volume",
+    "tiktok-shop-2026-padrao",
+    "tiktok-shop-2026-programa-frete",
+  ]),
+});
+
 export const shippingRuleSchema = z
   .object({
     weightMinKg: nonNegativeNumber("Peso mínimo (kg)"),
@@ -589,6 +678,12 @@ export const pricingSaveBatchSchema = z.object({
       z.coerce.number().int().positive().nullable()
     )
     .optional(),
+  feeTableId: z
+    .preprocess(
+      (val) => (val === "" || val === undefined || val === null ? null : val),
+      z.coerce.number().int().positive().nullable()
+    )
+    .optional(),
   items: z.array(
     z.object({
       productId: z.coerce.number().int().positive(),
@@ -617,6 +712,12 @@ export const pricingTableSaveSchema = z.object({
     .int()
     .positive("Plataforma inválida."),
   shippingTableId: z
+    .preprocess(
+      (val) => (val === "" || val === undefined || val === null ? null : val),
+      z.coerce.number().int().positive().nullable()
+    )
+    .optional(),
+  feeTableId: z
     .preprocess(
       (val) => (val === "" || val === undefined || val === null ? null : val),
       z.coerce.number().int().positive().nullable()

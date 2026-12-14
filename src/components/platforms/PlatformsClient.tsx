@@ -1,6 +1,6 @@
 "use client";
 
-import { ImagePlus, Pencil, Plus, Search, Store, Trash2, Truck } from "lucide-react";
+import { ImagePlus, Pencil, Percent, Plus, Search, Store, Trash2, Truck } from "lucide-react";
 import Link from "next/link";
 import { useId, useState, type ChangeEvent, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -328,7 +328,7 @@ export function PlatformsClient({
                   <th className="px-4 py-3 text-right">Comissão (%)</th>
                   <th className="px-4 py-3 text-right">Taxa Fixa (R$)</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Tabelas de Frete</th>
+                  <th className="px-4 py-3">Tabelas (Frete / Taxas)</th>
                   <th className="px-4 py-3">Observações</th>
                   {canEdit || canDelete ? (
                     <th className="px-4 py-3 text-right">Ações</th>
@@ -385,16 +385,28 @@ export function PlatformsClient({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <Link
-                        href={`/plataformas/${platform.id}/frete`}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-                      >
-                        <Truck className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Custos de Frete</span>
-                        <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 shadow-2xs">
-                          {platform.shippingTableCount ?? 0}
-                        </span>
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href={`/plataformas/${platform.id}/frete`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                        >
+                          <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Custos de Frete</span>
+                          <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 shadow-2xs">
+                            {platform.shippingTableCount ?? 0}
+                          </span>
+                        </Link>
+                        <Link
+                          href={`/plataformas/${platform.id}/taxas`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                        >
+                          <Percent className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Taxas Variáveis</span>
+                          <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 shadow-2xs">
+                            {platform.feeTableCount ?? 0}
+                          </span>
+                        </Link>
+                      </div>
                     </td>
                     <td className="max-w-xs truncate px-4 py-3 text-xs text-slate-500">
                       {platform.notes ?? "—"}

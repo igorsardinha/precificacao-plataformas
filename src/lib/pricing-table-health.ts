@@ -1,3 +1,7 @@
+import {
+  resolveFeeTableForSelection,
+  type FeeTableCalculationInput,
+} from "./fees";
 import { resolveFreightValue, type PlatformWithShippingDTO } from "./manager-reports";
 import {
   calculatePricingRow,
@@ -39,11 +43,12 @@ function round2(value: number): number {
   return Number((Math.round(value * 100) / 100).toFixed(2));
 }
 
-function buildShippingLookups(
+function buildPlatformLookups(
   platformsWithShipping?: Map<number, PlatformWithShippingDTO>
 ) {
   const shippingTableById = new Map<number, ShippingTableDTO>();
   const ownerPlatformByTableId = new Map<number, PlatformWithShippingDTO>();
+  const feeTableById = new Map<number, FeeTableCalculationInput>();
 
   if (platformsWithShipping) {
     for (const platform of platformsWithShipping.values()) {
@@ -51,10 +56,13 @@ function buildShippingLookups(
         shippingTableById.set(shippingTable.id, shippingTable);
         ownerPlatformByTableId.set(shippingTable.id, platform);
       }
+      for (const feeTable of platform.feeTables ?? []) {
+        feeTableById.set(feeTable.id, { meta: feeTable, rules: feeTable.rules });
+      }
     }
   }
 
-  return { shippingTableById, ownerPlatformByTableId };
+  return { shippingTableById, ownerPlatformByTableId, feeTableById };
 }
 
 export function evaluatePricingTableStaleness(
@@ -63,9 +71,14 @@ export function evaluatePricingTableStaleness(
   platformsWithShipping?: Map<number, PlatformWithShippingDTO>,
   volumetricConfig?: VolumetricConfig
 ): PricingTableStalenessDTO {
-  const { shippingTableById, ownerPlatformByTableId } =
-    buildShippingLookups(platformsWithShipping);
+  const { shippingTableById, ownerPlatformByTableId, feeTableById } =
+    buildPlatformLookups(platformsWithShipping);
   const platform = platformsWithShipping?.get(table.platformId);
+  const feeTable = resolveFeeTableForSelection(
+    platform,
+    table.feeTableId,
+    feeTableById
+  );
 
   const otherAdditionsMode: AdjustmentMode =
     table.otherAdditionsType === "percent" ? "percent" : "fixed";
@@ -138,6 +151,7 @@ export function evaluatePricingTableStaleness(
       salePrice: item.salePrice,
       commissionRate: table.commissionRate,
       fixedFee: table.fixedFee,
+      feeTable,
       freight,
       taxRateOnCost: table.taxRateOnCost,
       otherAdditions: additionsRaw,
@@ -176,9 +190,14 @@ export function recalculatePricingTableItems(params: {
     volumetricConfig,
     roundingMode,
   } = params;
-  const { shippingTableById, ownerPlatformByTableId } =
-    buildShippingLookups(platformsWithShipping);
+  const { shippingTableById, ownerPlatformByTableId, feeTableById } =
+    buildPlatformLookups(platformsWithShipping);
   const platform = platformsWithShipping?.get(table.platformId);
+  const feeTable = resolveFeeTableForSelection(
+    platform,
+    table.feeTableId,
+    feeTableById
+  );
 
   const otherAdditionsMode: AdjustmentMode =
     table.otherAdditionsType === "percent" ? "percent" : "fixed";
@@ -204,6 +223,7 @@ export function recalculatePricingTableItems(params: {
       targetValue: table.targetMargin,
       commissionRate: table.commissionRate,
       fixedFee: table.fixedFee,
+      feeTable,
       taxRateOnCost: table.taxRateOnCost,
       otherAdditions: additionsRaw,
       otherAdditionsType: otherAdditionsMode,

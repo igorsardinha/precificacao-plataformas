@@ -1,3 +1,7 @@
+import {
+  resolveFeeTableForSelection,
+  type FeeTableCalculationInput,
+} from "./fees";
 import { calculatePricingRow, type AdjustmentMode } from "./pricing";
 import { resolvePlatformShippingCost } from "./shipping";
 import type {
@@ -5,6 +9,7 @@ import type {
   VolumetricConfig,
 } from "./system-parameters-shared";
 import type {
+  FeeTableDTO,
   PlatformDTO,
   PricingTableDTO,
   ProductDTO,
@@ -15,6 +20,7 @@ import type {
 
 export type PlatformWithShippingDTO = PlatformDTO & {
   shippingTables: ShippingTableDTO[];
+  feeTables?: FeeTableDTO[];
 };
 
 export type MarginHealthStatus = "negative" | "low" | "healthy";
@@ -382,11 +388,15 @@ export function buildManagerReport(
   const platformById = new Map(input.platforms.map((p) => [p.id, p]));
   const shippingTableById = new Map<number, ShippingTableDTO>();
   const ownerPlatformByTableId = new Map<number, PlatformWithShippingDTO>();
+  const feeTableById = new Map<number, FeeTableCalculationInput>();
 
   for (const platform of input.platforms) {
     for (const shippingTable of platform.shippingTables) {
       shippingTableById.set(shippingTable.id, shippingTable);
       ownerPlatformByTableId.set(shippingTable.id, platform);
+    }
+    for (const feeTable of platform.feeTables ?? []) {
+      feeTableById.set(feeTable.id, { meta: feeTable, rules: feeTable.rules });
     }
   }
 
@@ -413,11 +423,18 @@ export function buildManagerReport(
       volumetricConfig,
     });
 
+    const feeTable = resolveFeeTableForSelection(
+      platform,
+      saved.feeTableId,
+      feeTableById
+    );
+
     const calc = calculatePricingRow({
       costPrice: product.effectiveCostPrice,
       salePrice: saved.salePrice,
       commissionRate: platform.commissionRate,
       fixedFee: platform.fixedFee,
+      feeTable,
       freight,
       taxRateOnCost: defaultTaxRateOnCost,
     });
@@ -563,11 +580,18 @@ export function buildManagerReport(
           ? item.otherDiscounts ?? table.defaultOtherDiscounts
           : 0;
 
+        const feeTable = resolveFeeTableForSelection(
+          platform,
+          table.feeTableId,
+          feeTableById
+        );
+
         const calc = calculatePricingRow({
           costPrice: product.effectiveCostPrice,
           salePrice: item.salePrice,
           commissionRate: table.commissionRate,
           fixedFee: table.fixedFee,
+          feeTable,
           freight,
           taxRateOnCost: table.taxRateOnCost,
           otherAdditions,

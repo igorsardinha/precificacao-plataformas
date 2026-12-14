@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { FEE_TABLE_PRESETS } from "../src/lib/fee-presets";
 import { buildMercadoLivreSeedTables } from "../src/lib/mercadolivre-shipping-data";
 import { hashPassword } from "../src/lib/password";
 import {
@@ -288,6 +289,62 @@ async function main() {
             })),
           });
         }
+      }
+    }
+
+    const feePresetSlugsForPlatform =
+      savedPlatform.slug === "shopee"
+        ? ["shopee-2026-cnpj"]
+        : savedPlatform.slug === "tiktok-shop"
+          ? ["tiktok-shop-2026-padrao", "tiktok-shop-2026-programa-frete"]
+          : [];
+
+    for (const presetSlug of feePresetSlugsForPlatform) {
+      const preset = FEE_TABLE_PRESETS.find((p) => p.slug === presetSlug);
+      if (!preset) continue;
+
+      const feeTable = await prisma.feeTable.upsert({
+        where: {
+          platformId_slug: {
+            platformId: savedPlatform.id,
+            slug: preset.slug,
+          },
+        },
+        update: {
+          name: preset.name,
+          description: preset.description,
+          sellerType: preset.sellerType,
+          extraPercentRate: preset.extraPercentRate,
+          extraPercentMaxCap: preset.extraPercentMaxCap,
+          fixedFeeHalfPriceBelow: preset.fixedFeeHalfPriceBelow,
+        },
+        create: {
+          platformId: savedPlatform.id,
+          name: preset.name,
+          slug: preset.slug,
+          description: preset.description,
+          sellerType: preset.sellerType,
+          extraPercentRate: preset.extraPercentRate,
+          extraPercentMaxCap: preset.extraPercentMaxCap,
+          fixedFeeHalfPriceBelow: preset.fixedFeeHalfPriceBelow,
+          active: true,
+        },
+      });
+
+      const existingFeeRulesCount = await prisma.feeRule.count({
+        where: { tableId: feeTable.id },
+      });
+
+      if (existingFeeRulesCount === 0) {
+        await prisma.feeRule.createMany({
+          data: preset.rules.map((rule) => ({
+            tableId: feeTable.id,
+            priceMin: rule.priceMin,
+            priceMax: rule.priceMax,
+            commissionRate: rule.commissionRate,
+            fixedFee: rule.fixedFee,
+          })),
+        });
       }
     }
   }

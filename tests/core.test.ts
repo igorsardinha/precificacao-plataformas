@@ -10,6 +10,9 @@ import {
   calculateVolumetricWeight,
   changePasswordSchema,
   companyBrandingSchema,
+  feeRuleSchema,
+  feeTableCreateSchema,
+  feeTablePresetSchema,
   platformSchema,
   pricingCategoryCreateSchema,
   pricingCategoryUpdateSchema,
@@ -70,6 +73,11 @@ import {
   parseStoredColumnIds,
   toggleColumnId,
 } from "../src/lib/table-columns";
+import { resolveFeeForPrice } from "../src/lib/fees";
+import {
+  getFeePresetById,
+  toFeeTableCalculationInput,
+} from "../src/lib/fee-presets";
 import {
   LATEST_RELEASE_ID,
   LATEST_RELEASE_ITEMS,
@@ -2589,5 +2597,382 @@ describe("Popup de Novidades do Lançamento", () => {
     assert.equal(shouldAutoOpenWhatsNew(null), true);
     assert.equal(shouldAutoOpenWhatsNew("anything"), true);
     assert.equal(shouldAutoOpenWhatsNew("dismissed"), false);
+  });
+});
+
+describe("Taxas Variáveis por Faixa de Preço (Shopee 2026 & TikTok Shop)", () => {
+  const shopeeCnpjPreset = getFeePresetById("shopee-2026-cnpj")!;
+  const shopeeCpfPreset = getFeePresetById("shopee-2026-cpf-alto-volume")!;
+  const tiktokPadraoPreset = getFeePresetById("tiktok-shop-2026-padrao")!;
+  const tiktokFretePreset = getFeePresetById("tiktok-shop-2026-programa-frete")!;
+
+  const shopeeCnpjTable = toFeeTableCalculationInput(shopeeCnpjPreset);
+  const shopeeCpfTable = toFeeTableCalculationInput(shopeeCpfPreset);
+  const tiktokPadraoTable = toFeeTableCalculationInput(tiktokPadraoPreset);
+  const tiktokFreteTable = toFeeTableCalculationInput(tiktokFretePreset);
+
+  it("aplica todas as faixas da Shopee 2026 CNPJ e regra de 50% abaixo de R$ 9,00", () => {
+    const under9 = resolveFeeForPrice(shopeeCnpjTable, 6);
+    assert.equal(under9.matched, true);
+    assert.equal(under9.fixedFeeCappedByHalfPrice, true);
+    assert.equal(under9.commissionValue, 1.2);
+    assert.equal(under9.fixedFeeValue, 3);
+    assert.equal(under9.totalFeeValue, 4.2);
+
+    const tier50 = resolveFeeForPrice(shopeeCnpjTable, 50);
+    assert.equal(tier50.fixedFeeCappedByHalfPrice, false);
+    assert.equal(tier50.commissionValue, 10);
+    assert.equal(tier50.fixedFeeValue, 4.5);
+    assert.equal(tier50.totalFeeValue, 14.5);
+
+    const tier79 = resolveFeeForPrice(shopeeCnpjTable, 79.99);
+    assert.equal(tier79.commissionRate, 20);
+    assert.equal(tier79.fixedFeeValue, 4.5);
+    assert.equal(tier79.totalFeeValue, 20.5);
+
+    const tier80 = resolveFeeForPrice(shopeeCnpjTable, 80);
+    assert.equal(tier80.commissionRate, 14);
+    assert.equal(tier80.fixedFeeValue, 16);
+    assert.equal(tier80.totalFeeValue, 27.2);
+
+    const tier150 = resolveFeeForPrice(shopeeCnpjTable, 150);
+    assert.equal(tier150.commissionRate, 14);
+    assert.equal(tier150.fixedFeeValue, 20);
+    assert.equal(tier150.totalFeeValue, 41);
+
+    const tier250 = resolveFeeForPrice(shopeeCnpjTable, 250);
+    assert.equal(tier250.commissionRate, 14);
+    assert.equal(tier250.fixedFeeValue, 26);
+    assert.equal(tier250.totalFeeValue, 61);
+  });
+
+  it("aplica o acréscimo de R$ 3,00 da Shopee 2026 CPF > 450 pedidos", () => {
+    const at50 = resolveFeeForPrice(shopeeCpfTable, 50);
+    assert.equal(at50.commissionValue, 10);
+    assert.equal(at50.fixedFeeValue, 7.5);
+    assert.equal(at50.totalFeeValue, 17.5);
+
+    const at150 = resolveFeeForPrice(shopeeCpfTable, 150);
+    assert.equal(at150.commissionValue, 21);
+    assert.equal(at150.fixedFeeValue, 23);
+    assert.equal(at150.totalFeeValue, 44);
+  });
+
+  it("aplica faixas do TikTok Shop Padrão e Programa de Frete (6% com teto R$ 50,00)", () => {
+    const padrao30 = resolveFeeForPrice(tiktokPadraoTable, 30);
+    assert.equal(padrao30.commissionValue, 3);
+    assert.equal(padrao30.fixedFeeValue, 4);
+    assert.equal(padrao30.totalFeeValue, 7);
+
+    const padrao100 = resolveFeeForPrice(tiktokPadraoTable, 100);
+    assert.equal(padrao100.commissionValue, 6);
+    assert.equal(padrao100.fixedFeeValue, 6);
+    assert.equal(padrao100.totalFeeValue, 12);
+
+    const frete100 = resolveFeeForPrice(tiktokFreteTable, 100);
+    assert.equal(frete100.extraFeeCapped, false);
+    assert.equal(frete100.extraFeeValue, 6);
+    assert.equal(frete100.totalFeeValue, 18);
+
+    const frete1000 = resolveFeeForPrice(tiktokFreteTable, 1000);
+    assert.equal(frete1000.extraFeeCapped, true);
+    assert.equal(frete1000.extraFeeValue, 50);
+    assert.equal(frete1000.totalFeeValue, 116);
+  });
+
+  it("converge suggestSalePrice corretamente entre degraus de taxa em Margem e Markup Líquido", () => {
+    // Shopee Custo 40 + 10% imposto (44), Margem alvo 20% -> cai na faixa 80..99,99 (14% + 16)
+    const shopeeTier80 = suggestSalePrice({
+      pricingMode: "margin",
+      costPrice: 40,
+      targetValue: 20,
+      commissionRate: 0,
+      fixedFee: 0,
+      feeTable: shopeeCnpjTable,
+      taxRateOnCost: 10,
+      fallbackFreight: 0,
+    });
+    assert.ok(shopeeTier80 !== null);
+    assert.ok(shopeeTier80 >= 80 && shopeeTier80 < 100);
+    const check80 = calculatePricingRow({
+      costPrice: 40,
+      salePrice: shopeeTier80,
+      commissionRate: 0,
+      fixedFee: 0,
+      feeTable: shopeeCnpjTable,
+      freight: 0,
+      taxRateOnCost: 10,
+    });
+    assert.ok(check80.profitMarginPercent >= 19.95 && check80.profitMarginPercent < 20.5);
+
+    // Shopee Custo 50 + 10% imposto (55), Margem alvo 15% -> cai na faixa 100..199,99 (14% + 20)
+    const shopeeTier100 = suggestSalePrice({
+      pricingMode: "margin",
+      costPrice: 50,
+      targetValue: 15,
+      commissionRate: 0,
+      fixedFee: 0,
+      feeTable: shopeeCnpjTable,
+      taxRateOnCost: 10,
+      fallbackFreight: 0,
+    });
+    assert.ok(shopeeTier100 !== null);
+    assert.ok(shopeeTier100 >= 100 && shopeeTier100 < 200);
+    const check100 = calculatePricingRow({
+      costPrice: 50,
+      salePrice: shopeeTier100,
+      commissionRate: 0,
+      fixedFee: 0,
+      feeTable: shopeeCnpjTable,
+      freight: 0,
+      taxRateOnCost: 10,
+    });
+    assert.ok(check100.profitMarginPercent >= 14.95 && check100.profitMarginPercent < 15.5);
+
+    // TikTok + Programa Frete teto R$ 50: Custo 600 + 10% (660), Margem 20%
+    // Com teto R$ 50: (660 + 6 + 50) / (1 - 0.06 - 0.20) = 716 / 0.74 = 967.57
+    const tiktokCapped = suggestSalePrice({
+      pricingMode: "margin",
+      costPrice: 600,
+      targetValue: 20,
+      commissionRate: 0,
+      fixedFee: 0,
+      feeTable: tiktokFreteTable,
+      taxRateOnCost: 10,
+      fallbackFreight: 0,
+    });
+    assert.equal(tiktokCapped, 967.57);
+    const checkTiktok = calculatePricingRow({
+      costPrice: 600,
+      salePrice: tiktokCapped!,
+      commissionRate: 0,
+      fixedFee: 0,
+      feeTable: tiktokFreteTable,
+      freight: 0,
+      taxRateOnCost: 10,
+    });
+    assert.ok(checkTiktok.profitMarginPercent >= 19.95 && checkTiktok.profitMarginPercent < 20.1);
+
+    // Markup Líquido 30% no TikTok Padrão
+    const tiktokMarkup = suggestSalePrice({
+      pricingMode: "markup_net",
+      costPrice: 40,
+      targetValue: 30,
+      commissionRate: 0,
+      fixedFee: 0,
+      feeTable: tiktokPadraoTable,
+      taxRateOnCost: 10,
+      fallbackFreight: 0,
+    });
+    assert.ok(tiktokMarkup !== null);
+    const checkMarkup = calculatePricingRow({
+      costPrice: 40,
+      salePrice: tiktokMarkup,
+      commissionRate: 0,
+      fixedFee: 0,
+      feeTable: tiktokPadraoTable,
+      freight: 0,
+      taxRateOnCost: 10,
+    });
+    assert.ok(checkMarkup.markupPercent >= 29.95);
+  });
+
+  it("propaga tabela de taxas variáveis em recalculatePricingTableItems, Matriz Comparativa e Relatórios", () => {
+    const feeTableDto = {
+      id: 501,
+      platformId: 30,
+      name: shopeeCnpjPreset.name,
+      slug: shopeeCnpjPreset.slug,
+      description: shopeeCnpjPreset.description,
+      sellerType: shopeeCnpjPreset.sellerType,
+      extraPercentRate: shopeeCnpjPreset.extraPercentRate,
+      extraPercentMaxCap: shopeeCnpjPreset.extraPercentMaxCap,
+      fixedFeeHalfPriceBelow: shopeeCnpjPreset.fixedFeeHalfPriceBelow,
+      active: true,
+      createdAt: "2026-12-14T00:00:00.000Z",
+      updatedAt: "2026-12-14T00:00:00.000Z",
+      rules: shopeeCnpjPreset.rules.map((r, idx) => ({
+        id: idx + 1,
+        tableId: 501,
+        priceMin: r.priceMin,
+        priceMax: r.priceMax,
+        commissionRate: r.commissionRate,
+        fixedFee: r.fixedFee,
+        createdAt: "2026-12-14T00:00:00.000Z",
+        updatedAt: "2026-12-14T00:00:00.000Z",
+      })),
+    };
+
+    const platform = {
+      id: 30,
+      name: "Shopee",
+      slug: "shopee",
+      color: "#ee4d2d",
+      logoDataUrl: null,
+      commissionRate: 20,
+      fixedFee: 4,
+      notes: null,
+      active: true,
+      shippingTableCount: 0,
+      feeTableCount: 1,
+      createdAt: "2026-12-14T00:00:00.000Z",
+      updatedAt: "2026-12-14T00:00:00.000Z",
+      shippingTables: [],
+      feeTables: [feeTableDto],
+    };
+
+    const product = {
+      id: 1,
+      sku: "SKU-FEE-1",
+      ean: null,
+      name: "Produto Taxa Variável",
+      brand: null,
+      category: null,
+      supplier: null,
+      weight: 0.3,
+      width: null,
+      length: null,
+      height: null,
+      costPrice: 50,
+      competitorPrice: null,
+      minMarginPercent: null,
+      effectiveCostPrice: 50,
+      costSource: "base" as const,
+      isKit: false,
+      kitItems: [],
+      activeNegotiationPrice: null,
+      createdAt: "2026-12-14T00:00:00.000Z",
+      updatedAt: "2026-12-14T00:00:00.000Z",
+    };
+
+    const matrix = buildSkuPlatformMatrix({
+      products: [product],
+      platforms: [platform],
+      savedPrices: [
+        {
+          id: 1,
+          productId: 1,
+          platformId: 30,
+          shippingTableId: null,
+          feeTableId: 501,
+          salePrice: 150,
+          customFreight: 0,
+          offerOptionalFreeShipping: false,
+          updatedAt: "2026-12-14T00:00:00.000Z",
+        },
+      ],
+    });
+    // Na faixa 100..199.99 da Shopee: 150 * 14% + 20 = 41
+    assert.equal(matrix.rows[0].cellsByPlatformId[30].feeValue, 41);
+
+    const recalculated = recalculatePricingTableItems({
+      table: {
+        id: 90,
+        name: "Tabela Shopee 2026",
+        description: null,
+        platformId: 30,
+        platform: {
+          id: 30,
+          name: "Shopee",
+          slug: "shopee",
+          color: "#ee4d2d",
+        },
+        shippingTableId: null,
+        shippingTableName: null,
+        feeTableId: 501,
+        feeTableName: feeTableDto.name,
+        tableTypeId: null,
+        tableTypeName: null,
+        pricingTypeId: null,
+        pricingTypeName: null,
+        commissionRate: 0,
+        fixedFee: 0,
+        taxRateOnCost: 10,
+        defaultFreight: 0,
+        pricingMode: "margin",
+        targetMargin: 15,
+        enableOtherAdditions: false,
+        otherAdditionsType: "fixed",
+        defaultOtherAdditions: 0,
+        enableOtherDiscounts: false,
+        otherDiscountsType: "fixed",
+        defaultOtherDiscounts: 0,
+        createdByName: "Admin",
+        itemCount: 1,
+        items: [
+          {
+            id: 1,
+            productId: 1,
+            salePrice: 95,
+            snapshotCostPrice: 40,
+            customFreight: 0,
+            offerOptionalFreeShipping: false,
+            otherAdditions: null,
+            otherDiscounts: null,
+          },
+        ],
+        createdAt: "2026-12-14T00:00:00.000Z",
+        updatedAt: "2026-12-14T00:00:00.000Z",
+      },
+      productsById: new Map([[product.id, product]]),
+      platformsWithShipping: new Map([[platform.id, platform]]),
+    });
+    assert.ok(recalculated[0].salePrice >= 100);
+    assert.equal(recalculated[0].snapshotCostPrice, 50);
+
+    const report = buildManagerReport({
+      products: [product],
+      platforms: [platform],
+      savedPrices: [
+        {
+          id: 1,
+          productId: 1,
+          platformId: 30,
+          shippingTableId: null,
+          feeTableId: 501,
+          salePrice: 150,
+          customFreight: 0,
+          offerOptionalFreeShipping: false,
+          updatedAt: "2026-12-14T00:00:00.000Z",
+        },
+      ],
+      pricingTables: [],
+      negotiations: [],
+    });
+    assert.equal(report.productRows[0].feeValue, 41);
+  });
+
+  it("valida schemas de tabela de taxas, faixas e presets", () => {
+    const validTable = feeTableCreateSchema.parse({
+      name: "TikTok Programa Frete",
+      sellerType: "geral",
+      extraPercentRate: 6,
+      extraPercentMaxCap: 50,
+    });
+    assert.equal(validTable.extraPercentMaxCap, 50);
+
+    const validRule = feeRuleSchema.parse({
+      priceMin: 80,
+      priceMax: 99.99,
+      commissionRate: 14,
+      fixedFee: 16,
+    });
+    assert.equal(validRule.fixedFee, 16);
+
+    const invalidRule = feeRuleSchema.safeParse({
+      priceMin: 100,
+      priceMax: 50,
+      commissionRate: 14,
+      fixedFee: 16,
+    });
+    assert.equal(invalidRule.success, false);
+
+    assert.ok(
+      feeTablePresetSchema.safeParse({ presetId: "shopee-2026-cnpj" }).success
+    );
+    assert.equal(
+      feeTablePresetSchema.safeParse({ presetId: "inexistente" }).success,
+      false
+    );
   });
 });

@@ -24,6 +24,7 @@ import {
 import { hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
+  serializeFeeTable,
   serializePlatform,
   serializePricingTable,
   serializeProduct,
@@ -178,6 +179,15 @@ export default async function DashboardPage() {
                 },
               },
             },
+            feeTables: {
+              where: { active: true },
+              orderBy: { id: "asc" },
+              include: {
+                rules: {
+                  orderBy: { priceMin: "asc" },
+                },
+              },
+            },
           },
         })
       : Promise.resolve([]),
@@ -194,6 +204,9 @@ export default async function DashboardPage() {
               select: { id: true, name: true, slug: true, color: true },
             },
             shippingTable: {
+              select: { id: true, name: true },
+            },
+            feeTable: {
               select: { id: true, name: true },
             },
             tableType: {
@@ -251,6 +264,7 @@ export default async function DashboardPage() {
         platforms: platformsWithShippingRaw.map((platform) => ({
           ...serializePlatform(platform),
           shippingTables: platform.shippingTables.map(serializeShippingTable),
+          feeTables: platform.feeTables.map(serializeFeeTable),
         })),
         savedPrices: savedPricesRaw.map(serializeProductPlatformPrice),
         pricingTables: pricingTablesRaw.map(serializePricingTable),

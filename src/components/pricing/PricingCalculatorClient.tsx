@@ -13,6 +13,7 @@ import {
   Layers,
   ListChecks,
   PackageX,
+  Percent,
   RefreshCw,
   Search,
   Sparkles,
@@ -27,10 +28,15 @@ import {
   ColumnVisibilityMenu,
   useColumnVisibility,
 } from "@/components/ui/ColumnVisibilityMenu";
-import { IconHintButton } from "@/components/ui/IconActionButton";
+import { IconHintButton, IconHintLink } from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
 import { formatDatePtBr, formatDateTimePtBr } from "@/lib/date-format";
+import {
+  resolveFeeForPrice,
+  type FeeLookupResult,
+  type FeeTableCalculationInput,
+} from "@/lib/fees";
 import {
   calculatePricingRow,
   suggestSalePrice,
@@ -38,6 +44,7 @@ import {
 } from "@/lib/pricing";
 import { evaluatePricingTableStaleness } from "@/lib/pricing-table-health";
 import type {
+  FeeTableDTO,
   PlatformDTO,
   PricingOptionDTO,
   PricingTableDTO,
@@ -108,6 +115,7 @@ const CALCULATOR_COLUMNS_STORAGE_KEY = "precificahub:columns:calculator:v1";
 
 export interface PlatformWithShippingDTO extends PlatformDTO {
   shippingTables: ShippingTableDTO[];
+  feeTables?: FeeTableDTO[];
 }
 
 interface PricingCalculatorClientProps {
@@ -176,12 +184,25 @@ export function PricingCalculatorClient({
       : null
     : (startingPlatform?.shippingTables[0]?.id ?? null);
 
+  const startingFeeTableId = matchedInitialTable
+    ? matchedInitialTable.feeTableId != null &&
+      (startingPlatform?.feeTables?.some(
+        (ft) => ft.id === matchedInitialTable.feeTableId
+      ) ??
+        false)
+      ? matchedInitialTable.feeTableId
+      : null
+    : (startingPlatform?.feeTables?.[0]?.id ?? null);
+
   const [selectedPlatformId, setSelectedPlatformId] = useState<number>(
     startingPlatform?.id ?? 0
   );
   const [selectedShippingTableId, setSelectedShippingTableId] = useState<
     number | null
   >(startingShippingTableId);
+  const [selectedFeeTableId, setSelectedFeeTableId] = useState<number | null>(
+    startingFeeTableId
+  );
 
   const [commissionRateInput, setCommissionRateInput] = useState<string>(
     matchedInitialTable
@@ -508,6 +529,31 @@ export function PricingCalculatorClient({
 
   const optionalMinCost = optionalFreeShippingTable?.minCost ?? 12.95;
 
+  const activePlatformFeeTables = useMemo(
+    () => activePlatform?.feeTables ?? [],
+    [activePlatform]
+  );
+
+  const activeFeeTable = useMemo(() => {
+    if (selectedFeeTableId === null) return null;
+    return (
+      activePlatformFeeTables.find((t) => t.id === selectedFeeTableId) ?? null
+    );
+  }, [activePlatformFeeTables, selectedFeeTableId]);
+
+  const activeFeeTableInput: FeeTableCalculationInput | null = useMemo(
+    () =>
+      activeFeeTable
+        ? { meta: activeFeeTable, rules: activeFeeTable.rules }
+        : null,
+    [activeFeeTable]
+  );
+
+  const platformsMap = useMemo(
+    () => new Map(platforms.map((p) => [p.id, p])),
+    [platforms]
+  );
+
   const commissionRate = Math.max(0, parseDecimal(commissionRateInput));
   const fixedFee = Math.max(0, parseDecimal(fixedFeeInput));
   const taxRateOnCost = Math.max(0, parseDecimal(taxRateOnCostInput));
@@ -526,6 +572,7 @@ export function PricingCalculatorClient({
     const nextPlatform = platforms.find((p) => p.id === nextPlatformId);
     setSelectedPlatformId(nextPlatformId);
     setSelectedShippingTableId(nextPlatform?.shippingTables[0]?.id ?? null);
+    setSelectedFeeTableId(nextPlatform?.feeTables?.[0]?.id ?? null);
     setCommissionRateInput(
       nextPlatform ? String(nextPlatform.commissionRate) : "0"
     );
@@ -588,10 +635,10 @@ export function PricingCalculatorClient({
     return evaluatePricingTableStaleness(
       activePricingTable,
       productsById,
-      undefined,
+      platformsMap,
       volumetricConfig
     );
-  }, [activePricingTable, productsById, volumetricConfig]);
+  }, [activePricingTable, productsById, platformsMap, volumetricConfig]);
 
   function handleChangePricingMode(nextMode: PricingCalculationMode) {
     setPricingMode(nextMode);
@@ -892,11 +939,20 @@ export function PricingCalculatorClient({
           : defaultOtherDiscounts
         : 0;
 
+      const feeLookup: FeeLookupResult | null =
+        activeFeeTableInput && salePrice > 0
+          ? resolveFeeForPrice(activeFeeTableInput, salePrice, {
+              commissionRate,
+              fixedFee,
+            })
+          : null;
+
       const calc = calculatePricingRow({
         costPrice: product.effectiveCostPrice,
         salePrice,
         commissionRate,
         fixedFee,
+        feeTable: activeFeeTableInput,
         freight: freightValue,
         taxRateOnCost,
         otherAdditions: effectiveOtherAddition,
@@ -918,6 +974,7 @@ export function PricingCalculatorClient({
         flooredByMinCost,
         freeShippingStatus,
         offerOptionalFreeShipping: rowOfferOptional,
+        feeLookup,
         ...calc,
       };
     });
@@ -932,6 +989,7 @@ export function PricingCalculatorClient({
     activeShippingTable,
     effectiveStandardTable,
     optionalFreeShippingTable,
+    activeFeeTableInput,
     defaultFreight,
     commissionRate,
     fixedFee,
@@ -1004,6 +1062,7 @@ export function PricingCalculatorClient({
       targetValue: targetMargin,
       commissionRate,
       fixedFee,
+      feeTable: activeFeeTableInput,
       taxRateOnCost,
       otherAdditions: effectiveOtherAddition,
       otherAdditionsType,
@@ -1265,6 +1324,7 @@ export function PricingCalculatorClient({
           description: tableDescriptionInput.trim() || null,
           platformId: activePlatform.id,
           shippingTableId: selectedShippingTableId,
+          feeTableId: selectedFeeTableId,
           tableTypeId: selectedTableTypeId,
           pricingTypeId: selectedPricingTypeId,
           commissionRate,
@@ -1390,9 +1450,15 @@ export function PricingCalculatorClient({
       allShippingTablesWithOwner.some(
         (entry) => entry.table.id === table.shippingTableId
       );
+    const targetPlatform = platforms.find((p) => p.id === table.platformId);
+    const hasFeeTable =
+      table.feeTableId != null &&
+      (targetPlatform?.feeTables?.some((ft) => ft.id === table.feeTableId) ??
+        false);
 
     setSelectedPlatformId(table.platformId);
     setSelectedShippingTableId(hasShippingTable ? table.shippingTableId : null);
+    setSelectedFeeTableId(hasFeeTable ? (table.feeTableId ?? null) : null);
     setSelectedTableTypeId(table.tableTypeId);
     setSelectedPricingTypeId(table.pricingTypeId);
     setCommissionRateInput(String(table.commissionRate));
@@ -1766,8 +1832,8 @@ export function PricingCalculatorClient({
         aria-label="Parâmetros da plataforma"
         className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
       >
-        <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-6">
-          <div className="lg:col-span-2">
+        <div className="grid gap-4 md:grid-cols-4 lg:grid-cols-12">
+          <div className="md:col-span-2 lg:col-span-2">
             <label
               htmlFor="calc-platform"
               className="mb-1 block text-xs font-medium text-slate-600"
@@ -1788,7 +1854,7 @@ export function PricingCalculatorClient({
             </select>
           </div>
 
-          <div className="lg:col-span-2">
+          <div className="md:col-span-2 lg:col-span-3">
             <div className="mb-1 flex items-center justify-between gap-2">
               <label
                 htmlFor="calc-shipping-table"
@@ -1844,24 +1910,70 @@ export function PricingCalculatorClient({
             </select>
           </div>
 
-          <div>
-            <label
-              htmlFor="calc-commission"
-              className="mb-1 block text-xs font-medium text-slate-600"
+          <div className="md:col-span-2 lg:col-span-3">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="calc-fee-table"
+                className="block text-xs font-medium text-slate-600"
+              >
+                Tabela de Taxas
+              </label>
+              {activePlatform ? (
+                <IconHintLink
+                  href={`/plataformas/${activePlatform.id}/taxas`}
+                  hint={`Configurar taxas variáveis de ${activePlatform.name}`}
+                  icon={<Percent className="h-3.5 w-3.5" aria-hidden="true" />}
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 w-6 rounded-md"
+                />
+              ) : null}
+            </div>
+            <select
+              id="calc-fee-table"
+              value={selectedFeeTableId !== null ? String(selectedFeeTableId) : ""}
+              onChange={(e) =>
+                setSelectedFeeTableId(
+                  e.target.value ? Number(e.target.value) : null
+                )
+              }
+              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
             >
-              Comissão (%)
-            </label>
+              <option value="">Taxa simples (comissão / fixa manual)</option>
+              {activePlatformFeeTables.map((table) => (
+                <option key={table.id} value={String(table.id)}>
+                  {table.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-1 lg:col-span-2">
+            <div className="mb-1 flex items-center justify-between gap-1">
+              <label
+                htmlFor="calc-commission"
+                className="block text-xs font-medium text-slate-600"
+              >
+                Comissão (%)
+              </label>
+              {activeFeeTable ? (
+                <span className="text-[10px] font-medium text-indigo-600">
+                  Por faixa
+                </span>
+              ) : null}
+            </div>
             <input
               id="calc-commission"
               type="text"
               inputMode="decimal"
+              disabled={Boolean(activeFeeTable)}
               value={commissionRateInput}
               onChange={(e) => setCommissionRateInput(e.target.value)}
-              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
             />
           </div>
 
-          <div>
+          <div className="md:col-span-1 lg:col-span-2">
             <div className="mb-1 flex items-center justify-between">
               <label
                 htmlFor="calc-fixed-fee"
@@ -1869,7 +1981,7 @@ export function PricingCalculatorClient({
               >
                 Taxa Fixa (R$)
               </label>
-              {fixedFee > 0 ? (
+              {!activeFeeTable && fixedFee > 0 ? (
                 <button
                   type="button"
                   onClick={() => setFixedFeeInput("0")}
@@ -1877,15 +1989,20 @@ export function PricingCalculatorClient({
                 >
                   Zerar
                 </button>
+              ) : activeFeeTable ? (
+                <span className="text-[10px] font-medium text-indigo-600">
+                  Por faixa
+                </span>
               ) : null}
             </div>
             <input
               id="calc-fixed-fee"
               type="text"
               inputMode="decimal"
+              disabled={Boolean(activeFeeTable)}
               value={fixedFeeInput}
               onChange={(e) => setFixedFeeInput(e.target.value)}
-              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
             />
           </div>
         </div>
@@ -2679,7 +2796,23 @@ export function PricingCalculatorClient({
 
                       {isColVisible("fee") ? (
                         <td className="px-4 py-3 text-right tabular-nums text-slate-700">
-                          {hasSale ? formatCurrency(row.feeValue) : "—"}
+                          {hasSale ? (
+                            <div className="space-y-0.5">
+                              <span className="font-medium text-slate-800">
+                                {formatCurrency(row.feeValue)}
+                              </span>
+                              {row.feeLookup ? (
+                                <span
+                                  title={row.feeLookup.priceRangeLabel}
+                                  className="block text-[10px] text-indigo-600"
+                                >
+                                  {row.feeLookup.summaryLabel}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                       ) : null}
 
