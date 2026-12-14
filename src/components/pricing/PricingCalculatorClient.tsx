@@ -28,7 +28,7 @@ import {
   ColumnVisibilityMenu,
   useColumnVisibility,
 } from "@/components/ui/ColumnVisibilityMenu";
-import { IconHintButton, IconHintLink } from "@/components/ui/IconActionButton";
+import { IconHintButton } from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
 import { formatDatePtBr, formatDateTimePtBr } from "@/lib/date-format";
@@ -1832,14 +1832,16 @@ export function PricingCalculatorClient({
         aria-label="Parâmetros da plataforma"
         className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
       >
-        <div className="grid gap-4 md:grid-cols-4 lg:grid-cols-12">
+        <div className="grid items-end gap-4 md:grid-cols-4 lg:grid-cols-12">
           <div className="md:col-span-2 lg:col-span-2">
-            <label
-              htmlFor="calc-platform"
-              className="mb-1 block text-xs font-medium text-slate-600"
-            >
-              Plataforma
-            </label>
+            <div className="mb-1 flex min-h-5 items-center justify-between gap-2">
+              <label
+                htmlFor="calc-platform"
+                className="block text-xs font-medium text-slate-600"
+              >
+                Plataforma
+              </label>
+            </div>
             <select
               id="calc-platform"
               value={activePlatform?.id ?? 0}
@@ -1855,7 +1857,7 @@ export function PricingCalculatorClient({
           </div>
 
           <div className="md:col-span-2 lg:col-span-3">
-            <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="mb-1 flex min-h-5 items-center justify-between gap-2">
               <label
                 htmlFor="calc-shipping-table"
                 className="block text-xs font-medium text-slate-600"
@@ -1911,7 +1913,7 @@ export function PricingCalculatorClient({
           </div>
 
           <div className="md:col-span-2 lg:col-span-3">
-            <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="mb-1 flex min-h-5 items-center justify-between gap-2">
               <label
                 htmlFor="calc-fee-table"
                 className="block text-xs font-medium text-slate-600"
@@ -1919,14 +1921,14 @@ export function PricingCalculatorClient({
                 Tabela de Taxas
               </label>
               {activePlatform ? (
-                <IconHintLink
+                <Link
                   href={`/plataformas/${activePlatform.id}/taxas`}
-                  hint={`Configurar taxas variáveis de ${activePlatform.name}`}
-                  icon={<Percent className="h-3.5 w-3.5" aria-hidden="true" />}
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 w-6 rounded-md"
-                />
+                  title={`Configurar taxas variáveis de ${activePlatform.name}`}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 transition hover:text-indigo-700"
+                >
+                  <Percent className="h-3 w-3" aria-hidden="true" />
+                  <span>Configurar</span>
+                </Link>
               ) : null}
             </div>
             <select
@@ -1949,7 +1951,7 @@ export function PricingCalculatorClient({
           </div>
 
           <div className="md:col-span-1 lg:col-span-2">
-            <div className="mb-1 flex items-center justify-between gap-1">
+            <div className="mb-1 flex min-h-5 items-center justify-between gap-1">
               <label
                 htmlFor="calc-commission"
                 className="block text-xs font-medium text-slate-600"
@@ -1974,7 +1976,7 @@ export function PricingCalculatorClient({
           </div>
 
           <div className="md:col-span-1 lg:col-span-2">
-            <div className="mb-1 flex items-center justify-between">
+            <div className="mb-1 flex min-h-5 items-center justify-between gap-1">
               <label
                 htmlFor="calc-fixed-fee"
                 className="text-xs font-medium text-slate-600"
