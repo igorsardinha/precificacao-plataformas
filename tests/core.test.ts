@@ -90,6 +90,7 @@ import {
   detectAiProvider,
   extractGoogleModelName,
 } from "../src/lib/ai-config";
+import { buildPrismaDatasourceUrl } from "../src/lib/prisma-url";
 import { buildDeterministicDiagnostics } from "../src/lib/ai-diagnostics";
 import { decryptSecret, encryptSecret } from "../src/lib/crypto-tokens";
 import {
@@ -3368,5 +3369,37 @@ describe("Gestão de Estoque, Diagnóstico IA e Integração Mercado Livre", () 
 
     assert.equal(extractGoogleModelName("google/gemini-3-flash"), "gemini-3-flash");
     assert.equal(extractGoogleModelName("openai/gpt-5.4"), "gemini-2.5-flash");
+  });
+
+  it("limita pool do Prisma em produção/serverless preservando URLs Accelerate e explicitamente configuradas", () => {
+    const prodUrl = buildPrismaDatasourceUrl(
+      "postgresql://user:pass@db.example.com:5432/app?sslmode=require",
+      { NODE_ENV: "production", VERCEL: "1" }
+    );
+    assert.ok(prodUrl);
+    const parsedProd = new URL(prodUrl);
+    assert.equal(parsedProd.searchParams.get("connection_limit"), "1");
+    assert.equal(parsedProd.searchParams.get("pool_timeout"), "30");
+
+    const explicitUrl = buildPrismaDatasourceUrl(
+      "postgresql://user:pass@db.example.com:5432/app?connection_limit=5",
+      { NODE_ENV: "production" }
+    );
+    assert.ok(explicitUrl?.includes("connection_limit=5"));
+
+    const accelerateUrl = buildPrismaDatasourceUrl(
+      "prisma+postgres://accelerate.prisma-data.net/?api_key=abc",
+      { NODE_ENV: "production", VERCEL: "1" }
+    );
+    assert.equal(
+      accelerateUrl,
+      "prisma+postgres://accelerate.prisma-data.net/?api_key=abc"
+    );
+
+    const devUrl = buildPrismaDatasourceUrl(
+      "postgresql://user:pass@localhost:5432/app",
+      { NODE_ENV: "development" }
+    );
+    assert.equal(devUrl, "postgresql://user:pass@localhost:5432/app");
   });
 });
