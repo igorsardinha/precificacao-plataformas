@@ -14,7 +14,10 @@ export type PermissionModule =
   | "Plataformas"
   | "Tabelas de Frete"
   | "Produtos"
+  | "Estoque"
   | "Condições Comerciais"
+  | "Inteligência Artificial"
+  | "Integrações"
   | "Usuários"
   | "Perfis"
   | "Configurações"
@@ -273,6 +276,41 @@ export const PERMISSION_CATALOG = [
     module: "Configurações",
     description:
       "Alterar parâmetros globais de cálculo, frete cubado, arredondamento e alertas.",
+  },
+  {
+    code: "inventory:view",
+    name: "Visualizar Estoque",
+    module: "Estoque",
+    description:
+      "Consultar saldos por depósito, estoque calculado de kits e histórico Kardex.",
+  },
+  {
+    code: "inventory:manage",
+    name: "Gerenciar Estoque",
+    module: "Estoque",
+    description:
+      "Registrar entradas, saídas, ajustes, transferências e gerenciar depósitos.",
+  },
+  {
+    code: "ai:use",
+    name: "Usar Ferramentas de IA",
+    module: "Inteligência Artificial",
+    description:
+      "Acessar o Copiloto de Precificação (chat com ferramentas) e Diagnósticos Inteligentes.",
+  },
+  {
+    code: "integrations:view",
+    name: "Visualizar Integrações",
+    module: "Integrações",
+    description:
+      "Consultar status de conexão e anúncios vinculados (ex.: Mercado Livre).",
+  },
+  {
+    code: "integrations:manage",
+    name: "Gerenciar Integrações",
+    module: "Integrações",
+    description:
+      "Conectar contas, sincronizar anúncios e publicar preços/estoques nos marketplaces.",
   },
   {
     code: "audit:view",

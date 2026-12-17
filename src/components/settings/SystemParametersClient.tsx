@@ -3,9 +3,11 @@
 import {
   AlertCircle,
   Bell,
+  Bot,
   Box,
   Calculator,
   CheckCircle2,
+  PackageCheck,
   RotateCcw,
   SlidersHorizontal,
   Truck,
@@ -15,6 +17,7 @@ import { useState, type FormEvent } from "react";
 import { IconHintButton } from "@/components/ui/IconActionButton";
 import { SaveButton } from "@/components/ui/SaveButton";
 import {
+  AI_MODEL_OPTIONS,
   DEFAULT_SYSTEM_PARAMETERS,
   PRICE_ROUNDING_OPTIONS,
   PRICING_MODE_OPTIONS,
@@ -83,6 +86,9 @@ export function SystemParametersClient({
           negotiationExpiryWarningDays:
             Number(form.negotiationExpiryWarningDays) || 7,
           defaultPageSize: Number(form.defaultPageSize) || 25,
+          enableInventoryManagement: form.enableInventoryManagement,
+          aiModel: form.aiModel,
+          mlAutoSyncStock: form.mlAutoSyncStock,
         }),
       });
 
@@ -596,6 +602,110 @@ export function SystemParametersClient({
               <p className="mt-1 text-[11px] text-slate-500">
                 Aplicado em Produtos, Calculadora e Matriz Comparativa.
               </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Seção 4: Módulos Operacionais, Estoque, IA e Integrações */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
+              <PackageCheck className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Módulos Operacionais, Estoque e IA
+              </h2>
+              <p className="text-xs text-slate-500">
+                Habilite a gestão de estoque nativa e configure o modelo de IA e
+                a sincronização com o Mercado Livre.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-2">
+            <label
+              htmlFor="enableInventoryManagement"
+              className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition hover:bg-slate-100/70"
+            >
+              <input
+                id="enableInventoryManagement"
+                type="checkbox"
+                disabled={!canEdit}
+                checked={form.enableInventoryManagement}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    enableInventoryManagement: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <div>
+                <span className="block text-sm font-semibold text-slate-900">
+                  Usar Gestão de Estoque
+                </span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-slate-600">
+                  Ativa o módulo de Estoque (depósitos, saldos, explosão de
+                  kits e alertas de ruptura). Desative caso utilize um ERP
+                  externo para controlar estoque.
+                </span>
+              </div>
+            </label>
+
+            <label
+              htmlFor="mlAutoSyncStock"
+              className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition hover:bg-slate-100/70"
+            >
+              <input
+                id="mlAutoSyncStock"
+                type="checkbox"
+                disabled={!canEdit || !form.enableInventoryManagement}
+                checked={
+                  form.enableInventoryManagement ? form.mlAutoSyncStock : false
+                }
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    mlAutoSyncStock: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
+              />
+              <div>
+                <span className="block text-sm font-semibold text-slate-900">
+                  Incluir Estoque ao Publicar no Mercado Livre
+                </span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-slate-600">
+                  Pré-marca o envio da quantidade disponível (já descontando o
+                  buffer de segurança) ao publicar preços no Mercado Livre.
+                </span>
+              </div>
+            </label>
+
+            <div className="md:col-span-2">
+              <label
+                htmlFor="aiModel"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+              >
+                <Bot className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
+                <span>Modelo de IA Padrão (Vercel AI Gateway)</span>
+              </label>
+              <select
+                id="aiModel"
+                disabled={!canEdit}
+                value={form.aiModel}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, aiModel: e.target.value }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              >
+                {AI_MODEL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label} — {opt.description}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </section>

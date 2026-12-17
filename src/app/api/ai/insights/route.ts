@@ -1,0 +1,73 @@
+import { generateText } from "ai";
+import { NextResponse } from "next/server";
+import { isAiGatewayConfigured, resolveAiModelId } from "@/lib/ai-config";
+import { loadAiOperationalContext } from "@/lib/ai-data-server";
+import { handleApiError } from "@/lib/api-errors";
+import { recordAuditLog } from "@/lib/audit";
+import { requireApiPermission } from "@/lib/auth";
+
+export async function POST(request: Request) {
+  try {
+    const auth = await requireApiPermission("ai:use");
+    if (auth.response) return auth.response;
+
+    const context = await loadAiOperationalContext();
+    const { sysParams, report, diagnostics } = context;
+
+    let mode: "ai" | "deterministic" = "deterministic";
+    let executiveNarrative = diagnostics.summaryText;
+
+    if (isAiGatewayConfigured()) {
+      try {
+        const promptData = {
+          summary: report.summary,
+          platformMetrics: report.platformMetrics.map((m) => ({
+            platformName: m.platformName,
+            pricedCount: m.pricedCount,
+            averageMarginPercent: m.averageMarginPercent,
+            negativeProfitCount: m.negativeProfitCount,
+            lowMarginCount: m.lowMarginCount,
+          })),
+          findings: diagnostics.findings,
+        };
+
+        const llm = await generateText({
+          model: resolveAiModelId(sysParams.aiModel),
+          system:
+            "Você é um consultor financeiro de e-commerce brasileiro. Resuma o diagnóstico em português (pt-BR) em até 4 tópicos curtos e acionáveis, sem inventar números além dos fornecidos.",
+          prompt: `Dados atuais da operação:\n${JSON.stringify(promptData)}`,
+        });
+
+        if (llm.text.trim()) {
+          mode = "ai";
+          executiveNarrative = llm.text.trim();
+        }
+      } catch (llmError) {
+        console.warn("AI insights fallback to deterministic:", llmError);
+      }
+    }
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      userName: auth.user.name,
+      userEmail: auth.user.email,
+      action: "CREATE",
+      entity: "ai",
+      summary: `Executou Diagnóstico Inteligente (${mode === "ai" ? "LLM + Regras" : "Motor Determinístico"}).`,
+      details: { score: diagnostics.score, findings: diagnostics.findings.length },
+      request,
+    });
+
+    return NextResponse.json({
+      mode,
+      modelUsed: mode === "ai" ? resolveAiModelId(sysParams.aiModel) : null,
+      diagnostics,
+      executiveNarrative,
+    });
+  } catch (error) {
+    return handleApiError(
+      error,
+      "Não foi possível gerar o diagnóstico inteligente."
+    );
+  }
+}

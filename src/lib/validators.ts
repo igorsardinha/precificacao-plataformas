@@ -930,4 +930,140 @@ export const systemParametersSchema = z.object({
     .refine((v) => [15, 25, 50, 100].includes(v), {
       message: "Escolha 15, 25, 50 ou 100 itens por página.",
     }),
+  enableInventoryManagement: z.boolean().default(true),
+  aiModel: z
+    .string()
+    .trim()
+    .min(2, "Selecione um modelo de IA.")
+    .max(120)
+    .default("google/gemini-2.5-flash"),
+  mlAutoSyncStock: z.boolean().default(false),
+});
+
+export const warehouseCreateSchema = z.object({
+  name: z
+    .string({ error: "Nome do depósito é obrigatório." })
+    .trim()
+    .min(2, "Nome do depósito deve ter pelo menos 2 caracteres.")
+    .max(80, "Nome do depósito deve ter no máximo 80 caracteres."),
+  slug: z
+    .string()
+    .trim()
+    .max(80)
+    .optional()
+    .transform((val) => (val ? slugify(val) : undefined)),
+  type: z.enum(["own", "ml_full", "shopee_full", "third_party"]).default("own"),
+  isDefault: z.boolean().default(false),
+  active: z.boolean().default(true),
+  notes: z
+    .string()
+    .trim()
+    .max(300)
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+});
+
+export const warehouseUpdateSchema = warehouseCreateSchema
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Informe ao menos um campo para atualização.",
+  });
+
+export const stockBalanceConfigSchema = z.object({
+  productId: z.coerce.number().int().positive("Produto inválido."),
+  warehouseId: z.coerce.number().int().positive("Depósito inválido."),
+  minStock: z.coerce
+    .number({ error: "Estoque mínimo inválido." })
+    .int("Informe um número inteiro.")
+    .min(0, "Estoque mínimo não pode ser negativo."),
+  safetyBuffer: z.coerce
+    .number({ error: "Buffer de segurança inválido." })
+    .int("Informe um número inteiro.")
+    .min(0, "Buffer de segurança não pode ser negativo."),
+});
+
+export const stockMovementCreateSchema = z
+  .object({
+    productId: z.coerce.number().int().positive("Selecione um produto."),
+    warehouseId: z.coerce.number().int().positive("Selecione um depósito."),
+    destinationWarehouseId: z
+      .preprocess(
+        (val) => (val === "" || val === undefined || val === null ? null : val),
+        z.coerce.number().int().positive().nullable()
+      )
+      .optional(),
+    type: z.enum([
+      "PURCHASE_IN",
+      "SALE_OUT",
+      "ADJUSTMENT",
+      "RESERVE",
+      "RELEASE",
+      "TRANSFER",
+    ]),
+    quantity: z.coerce
+      .number({ error: "Quantidade inválida." })
+      .int("Quantidade deve ser um número inteiro."),
+    unitCost: nullableNonNegative("Custo unitário (R$)").optional(),
+    updateProductCostPrice: z.boolean().default(false),
+    reference: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    notes: z
+      .string()
+      .trim()
+      .max(400)
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type !== "ADJUSTMENT" && data.quantity <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["quantity"],
+        message: "Para este tipo de movimentação, a quantidade deve ser maior que zero.",
+      });
+    }
+    if (data.type === "ADJUSTMENT" && data.quantity === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["quantity"],
+        message: "Informe uma diferença positiva ou negativa diferente de zero.",
+      });
+    }
+    if (data.type === "TRANSFER") {
+      if (!data.destinationWarehouseId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["destinationWarehouseId"],
+          message: "Selecione o depósito de destino da transferência.",
+        });
+      } else if (data.destinationWarehouseId === data.warehouseId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["destinationWarehouseId"],
+          message: "O depósito de destino deve ser diferente da origem.",
+        });
+      }
+    }
+  });
+
+export const mlListingLinkSchema = z.object({
+  productId: z.preprocess(
+    (val) => (val === "" || val === undefined || val === null ? null : val),
+    z.coerce.number().int().positive().nullable()
+  ),
+});
+
+export const mlPublishSchema = z.object({
+  listingIds: z
+    .array(z.coerce.number().int().positive())
+    .min(1, "Selecione ao menos um anúncio para publicar."),
+  includePrice: z.boolean().default(true),
+  includeStock: z.boolean().default(false),
 });

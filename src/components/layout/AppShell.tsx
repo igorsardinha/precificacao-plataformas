@@ -6,6 +6,8 @@ import {
   BadgePercent,
   BarChart3,
   Bell,
+  Bot,
+  Boxes,
   Calculator,
   CheckCircle2,
   ChevronDown,
@@ -13,6 +15,7 @@ import {
   Info,
   KeyRound,
   LayoutDashboard,
+  Link2,
   LogOut,
   Menu,
   Package,
@@ -45,16 +48,20 @@ interface NavItem {
   href: string;
   label: string;
   permissions: PermissionCode[];
+  requiresInventoryEnabled?: boolean;
   icon:
     | "dashboard"
     | "reports"
+    | "ai"
     | "calculator"
     | "comparison-matrix"
     | "pricing-tables"
     | "pricing-options"
     | "products"
+    | "inventory"
     | "negotiations"
     | "platforms"
+    | "ml-integration"
     | "users"
     | "roles"
     | "parameters"
@@ -84,6 +91,12 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Relatórios do Gestor",
         permissions: ["reports:view"],
         icon: "reports",
+      },
+      {
+        href: "/ia",
+        label: "Copiloto IA",
+        permissions: ["ai:use"],
+        icon: "ai",
       },
     ],
   },
@@ -134,10 +147,29 @@ const NAV_GROUPS: NavGroup[] = [
         icon: "products",
       },
       {
+        href: "/estoque",
+        label: "Estoque",
+        permissions: ["inventory:view"],
+        requiresInventoryEnabled: true,
+        icon: "inventory",
+      },
+      {
         href: "/produtos/negociacoes",
         label: "Condições Comerciais",
         permissions: ["negotiations:view"],
         icon: "negotiations",
+      },
+    ],
+  },
+  {
+    id: "integracoes",
+    label: "Integrações",
+    items: [
+      {
+        href: "/integracoes/mercadolivre",
+        label: "Mercado Livre",
+        permissions: ["integrations:view"],
+        icon: "ml-integration",
       },
     ],
   },
@@ -185,6 +217,8 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
       return <LayoutDashboard className="h-4 w-4" aria-hidden="true" />;
     case "reports":
       return <BarChart3 className="h-4 w-4" aria-hidden="true" />;
+    case "ai":
+      return <Bot className="h-4 w-4" aria-hidden="true" />;
     case "calculator":
       return <Calculator className="h-4 w-4" aria-hidden="true" />;
     case "comparison-matrix":
@@ -195,10 +229,14 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
       return <Tags className="h-4 w-4" aria-hidden="true" />;
     case "products":
       return <Package className="h-4 w-4" aria-hidden="true" />;
+    case "inventory":
+      return <Boxes className="h-4 w-4" aria-hidden="true" />;
     case "negotiations":
       return <BadgePercent className="h-4 w-4" aria-hidden="true" />;
     case "platforms":
       return <Store className="h-4 w-4" aria-hidden="true" />;
+    case "ml-integration":
+      return <Link2 className="h-4 w-4" aria-hidden="true" />;
     case "users":
       return <Users className="h-4 w-4" aria-hidden="true" />;
     case "roles":
@@ -215,11 +253,13 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
 export function AppShell({
   user,
   branding,
+  enableInventoryManagement = true,
   initialNotifications = [],
   children,
 }: {
   user: AuthUser;
   branding: BrandingSettingsDTO;
+  enableInventoryManagement?: boolean;
   initialNotifications?: HeaderNotificationItem[];
   children: ReactNode;
 }) {
@@ -295,8 +335,10 @@ export function AppShell({
 
   const visibleNavGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) =>
-      item.permissions.every((perm) => hasPermission(user.permissions, perm))
+    items: group.items.filter(
+      (item) =>
+        (!item.requiresInventoryEnabled || enableInventoryManagement) &&
+        item.permissions.every((perm) => hasPermission(user.permissions, perm))
     ),
   })).filter((group) => group.items.length > 0);
 

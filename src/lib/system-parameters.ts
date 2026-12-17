@@ -2,6 +2,7 @@ import { cache } from "react";
 import { prisma } from "./prisma";
 import {
   DEFAULT_SYSTEM_PARAMETERS,
+  normalizeAiModel,
   normalizePricingMode,
   normalizeRoundingMode,
   type SystemParametersDTO,
@@ -32,6 +33,9 @@ export const getSystemParameters = cache(
         lowMarginThreshold: Number(row.lowMarginThreshold),
         negotiationExpiryWarningDays: row.negotiationExpiryWarningDays,
         defaultPageSize: row.defaultPageSize,
+        enableInventoryManagement: row.enableInventoryManagement,
+        aiModel: normalizeAiModel(row.aiModel),
+        mlAutoSyncStock: row.mlAutoSyncStock,
         updatedAt: row.updatedAt.toISOString(),
       };
     } catch {

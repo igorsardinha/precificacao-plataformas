@@ -4,15 +4,17 @@ import { AppShell } from "@/components/layout/AppShell";
 import { getCurrentUser } from "@/lib/auth";
 import { getBrandingSettings } from "@/lib/branding";
 import { getHeaderNotificationsForUser } from "@/lib/notifications";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 export default async function DashboardLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  const [user, branding] = await Promise.all([
+  const [user, branding, systemParameters] = await Promise.all([
     getCurrentUser(),
     getBrandingSettings(),
+    getSystemParameters(),
   ]);
 
   if (!user) {
@@ -25,6 +27,7 @@ export default async function DashboardLayout({
     <AppShell
       user={user}
       branding={branding}
+      enableInventoryManagement={systemParameters.enableInventoryManagement}
       initialNotifications={initialNotifications}
     >
       {children}

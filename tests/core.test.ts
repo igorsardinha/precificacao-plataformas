@@ -24,8 +24,10 @@ import {
   shippingTableCreateSchema,
   slugify,
   specialNegotiationCreateSchema,
+  stockMovementCreateSchema,
   systemParametersSchema,
   userCreateSchema,
+  warehouseCreateSchema,
 } from "../src/lib/validators";
 import { buildMercadoLivreSeedTables } from "../src/lib/mercadolivre-shipping-data";
 import {
@@ -79,6 +81,19 @@ import {
   toFeeTableCalculationInput,
 } from "../src/lib/fee-presets";
 import {
+  buildKitDeductionPlan,
+  computeEffectiveStockSummary,
+  computeKitAvailableStock,
+  computeWeightedAverageCost,
+} from "../src/lib/inventory";
+import { buildDeterministicDiagnostics } from "../src/lib/ai-diagnostics";
+import { decryptSecret, encryptSecret } from "../src/lib/crypto-tokens";
+import {
+  buildMlAuthUrl,
+  generatePkcePair,
+  matchListingToProduct,
+} from "../src/lib/mercadolivre-utils";
+import {
   LATEST_RELEASE_ID,
   LATEST_RELEASE_ITEMS,
   getWhatsNewStorageKey,
@@ -111,7 +126,7 @@ describe("Controle de permissões (RBAC)", () => {
       hasAnyPermission(perms, ["users:delete", "roles:delete"]),
       false
     );
-    assert.equal(ALL_PERMISSION_CODES.length, 41);
+    assert.equal(ALL_PERMISSION_CODES.length, 46);
     assert.ok(ALL_PERMISSION_CODES.includes("reports:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("calculator:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("pricing_tables:create"));
@@ -121,6 +136,11 @@ describe("Controle de permissões (RBAC)", () => {
     assert.ok(ALL_PERMISSION_CODES.includes("settings:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("parameters:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("parameters:edit"));
+    assert.ok(ALL_PERMISSION_CODES.includes("inventory:view"));
+    assert.ok(ALL_PERMISSION_CODES.includes("inventory:manage"));
+    assert.ok(ALL_PERMISSION_CODES.includes("ai:use"));
+    assert.ok(ALL_PERMISSION_CODES.includes("integrations:view"));
+    assert.ok(ALL_PERMISSION_CODES.includes("integrations:manage"));
     assert.ok(ALL_PERMISSION_CODES.includes("audit:view"));
   });
 });
@@ -2973,6 +2993,350 @@ describe("Taxas Variáveis por Faixa de Preço (Shopee 2026 & TikTok Shop)", () 
     assert.equal(
       feeTablePresetSchema.safeParse({ presetId: "inexistente" }).success,
       false
+    );
+  });
+});
+
+describe("Gestão de Estoque, Diagnóstico IA e Integração Mercado Livre", () => {
+  it("calcula estoque virtual de kit pelo componente limitante, explosão de baixa e CMP", () => {
+    const availMap = new Map<number, number>([
+      [1, 15],
+      [2, 9],
+    ]);
+    const kitSpecs = [
+      { componentProductId: 1, quantity: 3 }, // suporta 5 kits
+      { componentProductId: 2, quantity: 2 }, // suporta 4 kits (limitante!)
+    ];
+    const kitStock = computeKitAvailableStock(kitSpecs, availMap);
+    assert.equal(kitStock.available, 4);
+    assert.equal(kitStock.limitingComponentId, 2);
+
+    const plan = buildKitDeductionPlan(kitSpecs, 3);
+    assert.deepEqual(plan, [
+      { componentProductId: 1, quantity: 9 },
+      { componentProductId: 2, quantity: 6 },
+    ]);
+
+    // CMP: 10 un. a R$ 20,00 + entrada de 10 un. a R$ 30,00 = R$ 25,00
+    assert.equal(computeWeightedAverageCost(10, 20, 10, 30), 25);
+
+    const summaries = computeEffectiveStockSummary(
+      [
+        {
+          id: 1,
+          sku: "COMP-A",
+          ean: null,
+          name: "Componente A",
+          brand: null,
+          category: null,
+          supplier: null,
+          weight: 0.2,
+          width: null,
+          length: null,
+          height: null,
+          costPrice: 20,
+          competitorPrice: null,
+          minMarginPercent: null,
+          effectiveCostPrice: 20,
+          costSource: "base",
+          isKit: false,
+          kitItems: [],
+          activeNegotiationPrice: null,
+          createdAt: "",
+          updatedAt: "",
+        },
+        {
+          id: 2,
+          sku: "COMP-B",
+          ean: null,
+          name: "Componente B",
+          brand: null,
+          category: null,
+          supplier: null,
+          weight: 0.2,
+          width: null,
+          length: null,
+          height: null,
+          costPrice: 10,
+          competitorPrice: null,
+          minMarginPercent: null,
+          effectiveCostPrice: 10,
+          costSource: "base",
+          isKit: false,
+          kitItems: [],
+          activeNegotiationPrice: null,
+          createdAt: "",
+          updatedAt: "",
+        },
+        {
+          id: 3,
+          sku: "KIT-AB",
+          ean: null,
+          name: "Kit A + B",
+          brand: null,
+          category: null,
+          supplier: null,
+          weight: 0.4,
+          width: null,
+          length: null,
+          height: null,
+          costPrice: 0,
+          competitorPrice: null,
+          minMarginPercent: null,
+          effectiveCostPrice: 30,
+          costSource: "kit_components",
+          isKit: true,
+          kitItems: [
+            {
+              id: 1,
+              componentProductId: 1,
+              quantity: 1,
+              component: {
+                id: 1,
+                sku: "COMP-A",
+                ean: null,
+                name: "Componente A",
+                weight: 0.2,
+                width: null,
+                length: null,
+                height: null,
+                costPrice: 20,
+                effectiveCostPrice: 20,
+              },
+            },
+            {
+              id: 2,
+              componentProductId: 2,
+              quantity: 2,
+              component: {
+                id: 2,
+                sku: "COMP-B",
+                ean: null,
+                name: "Componente B",
+                weight: 0.2,
+                width: null,
+                length: null,
+                height: null,
+                costPrice: 10,
+                effectiveCostPrice: 10,
+              },
+            },
+          ],
+          activeNegotiationPrice: null,
+          createdAt: "",
+          updatedAt: "",
+        },
+      ],
+      [
+        {
+          id: 10,
+          productId: 1,
+          warehouseId: 1,
+          quantityOnHand: 10,
+          quantityReserved: 2,
+          availableQuantity: 8,
+          channelAvailableQuantity: 7,
+          minStock: 3,
+          safetyBuffer: 1,
+          averageCost: 20,
+          updatedAt: "",
+        },
+        {
+          id: 11,
+          productId: 2,
+          warehouseId: 1,
+          quantityOnHand: 6,
+          quantityReserved: 0,
+          availableQuantity: 6,
+          channelAvailableQuantity: 6,
+          minStock: 10,
+          safetyBuffer: 0,
+          averageCost: 10,
+          updatedAt: "",
+        },
+      ]
+    );
+
+    const kitSum = summaries.find((s) => s.productId === 3)!;
+    // COMP-A disponivel 8 (1/kit = 8), COMP-B disponivel 6 (2/kit = 3)
+    assert.equal(kitSum.available, 3);
+    assert.equal(kitSum.limitingComponentSku, "COMP-B");
+    const compBSum = summaries.find((s) => s.productId === 2)!;
+    assert.equal(compBSum.status, "low_stock");
+  });
+
+  it("valida toggle enableInventoryManagement nos parâmetros e schemas de movimentação/depósito", () => {
+    const parsedParams = systemParametersSchema.parse({
+      useVolumetricWeight: true,
+      volumetricDivisor: 6000,
+      defaultPricingMode: "margin",
+      defaultTaxRateOnCost: 10,
+      defaultTargetMargin: 20,
+      defaultTargetMarkup: 50,
+      defaultTargetMarkupFactor: 2,
+      priceRoundingMode: "none",
+      lowMarginThreshold: 15,
+      negotiationExpiryWarningDays: 7,
+      defaultPageSize: 25,
+      enableInventoryManagement: false,
+      aiModel: "google/gemini-2.5-flash",
+      mlAutoSyncStock: false,
+    });
+    assert.equal(parsedParams.enableInventoryManagement, false);
+
+    const validWh = warehouseCreateSchema.parse({
+      name: "ML Full Cajamar",
+      type: "ml_full",
+    });
+    assert.equal(validWh.type, "ml_full");
+
+    const invalidTransfer = stockMovementCreateSchema.safeParse({
+      productId: 1,
+      warehouseId: 2,
+      destinationWarehouseId: 2,
+      type: "TRANSFER",
+      quantity: 5,
+    });
+    assert.equal(invalidTransfer.success, false);
+  });
+
+  it("gera diagnóstico determinístico respeitando flag de estoque e detectando prejuízos", () => {
+    const report = buildManagerReport({
+      products: [
+        {
+          id: 1,
+          sku: "SKU-DIAG-1",
+          ean: null,
+          name: "Produto Prejuízo",
+          brand: null,
+          category: null,
+          supplier: null,
+          weight: 0.3,
+          width: null,
+          length: null,
+          height: null,
+          costPrice: 50,
+          competitorPrice: 70,
+          minMarginPercent: 15,
+          effectiveCostPrice: 50,
+          costSource: "base",
+          isKit: false,
+          kitItems: [],
+          activeNegotiationPrice: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+      platforms: [
+        {
+          id: 1,
+          name: "Mercado Livre",
+          slug: "mercado-livre",
+          color: "#eab308",
+          logoDataUrl: null,
+          commissionRate: 16,
+          fixedFee: 6,
+          notes: null,
+          active: true,
+          shippingTableCount: 0,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          shippingTables: [],
+        },
+      ],
+      savedPrices: [
+        {
+          id: 1,
+          productId: 1,
+          platformId: 1,
+          shippingTableId: null,
+          salePrice: 80,
+          customFreight: 25,
+          offerOptionalFreeShipping: false,
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      pricingTables: [],
+      negotiations: [],
+    });
+
+    const stockStub = [
+      {
+        productId: 1,
+        sku: "SKU-DIAG-1",
+        ean: null,
+        name: "Produto Prejuízo",
+        isKit: false,
+        effectiveCostPrice: 50,
+        onHand: 0,
+        reserved: 0,
+        available: 0,
+        channelAvailable: 0,
+        minStock: 5,
+        safetyBuffer: 0,
+        averageCost: 50,
+        inventoryValue: 0,
+        status: "out_of_stock" as const,
+        limitingComponentSku: null,
+      },
+    ];
+
+    const withStock = buildDeterministicDiagnostics({
+      report,
+      stockSummaries: stockStub,
+      enableInventoryManagement: true,
+    });
+    assert.ok(withStock.findings.some((f) => f.category === "inventory"));
+    assert.ok(withStock.findings.some((f) => f.category === "tax_cliff"));
+
+    const withoutStock = buildDeterministicDiagnostics({
+      report,
+      stockSummaries: stockStub,
+      enableInventoryManagement: false,
+    });
+    assert.equal(
+      withoutStock.findings.some((f) => f.category === "inventory"),
+      false
+    );
+  });
+
+  it("criptografa/descriptografa tokens OAuth, gera PKCE e vincula anúncios ML por SKU/EAN", () => {
+    const token = "APP_USR-123456-abcdef";
+    const encrypted = encryptSecret(token);
+    assert.notEqual(encrypted, token);
+    assert.equal(decryptSecret(encrypted), token);
+
+    const pkce = generatePkcePair();
+    assert.ok(pkce.codeVerifier.length >= 40);
+    assert.ok(pkce.codeChallenge.length >= 40);
+
+    const authUrl = buildMlAuthUrl({
+      clientId: "99999",
+      redirectUri: "https://app.example.com/api/integrations/mercadolivre/callback",
+      state: "xyz",
+      codeChallenge: pkce.codeChallenge,
+    });
+    assert.ok(authUrl.includes("auth.mercadolibre.com.br/authorization"));
+    assert.ok(authUrl.includes("code_challenge_method=S256"));
+
+    const catalog = [
+      { id: 10, sku: "SKU-001", ean: "7891000000018" },
+      { id: 20, sku: "SKU-002", ean: "7891000000025" },
+    ];
+    assert.equal(
+      matchListingToProduct({ sellerSku: "sku-001", gtin: null }, catalog),
+      10
+    );
+    assert.equal(
+      matchListingToProduct(
+        { sellerSku: "OUTRO", gtin: "7891000000025" },
+        catalog
+      ),
+      20
+    );
+    assert.equal(
+      matchListingToProduct({ sellerSku: "INEXISTENTE", gtin: null }, catalog),
+      null
     );
   });
 });

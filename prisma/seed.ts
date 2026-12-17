@@ -106,6 +106,11 @@ async function main() {
         "negotiations:edit",
         "negotiations:delete",
         "negotiations:import",
+        "inventory:view",
+        "inventory:manage",
+        "ai:use",
+        "integrations:view",
+        "integrations:manage",
         "users:view",
         "roles:view",
         "settings:view",
@@ -131,6 +136,8 @@ async function main() {
         "negotiations:create",
         "negotiations:edit",
         "negotiations:import",
+        "inventory:view",
+        "inventory:manage",
       ],
     },
     {
@@ -147,7 +154,9 @@ async function main() {
         "platforms:view",
         "shipping:view",
         "products:view",
+        "inventory:view",
         "negotiations:view",
+        "integrations:view",
       ],
     },
   ];
@@ -416,6 +425,20 @@ async function main() {
     where: { id: 1 },
     update: {},
     create: { id: 1 },
+  });
+
+  // 8. Depósito padrão de estoque
+  await prisma.warehouse.upsert({
+    where: { slug: "estoque-principal" },
+    update: {},
+    create: {
+      name: "Estoque Principal",
+      slug: "estoque-principal",
+      type: "own",
+      isDefault: true,
+      active: true,
+      notes: "Depósito padrão para controle de saldo próprio e expedição.",
+    },
   });
 
   console.log("Seed concluído com sucesso.");

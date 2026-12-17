@@ -27,8 +27,48 @@ export interface SystemParametersDTO {
   lowMarginThreshold: number;
   negotiationExpiryWarningDays: number;
   defaultPageSize: number;
+  enableInventoryManagement: boolean;
+  aiModel: string;
+  mlAutoSyncStock: boolean;
   updatedAt: string;
 }
+
+export const AI_MODEL_OPTIONS: Array<{
+  value: string;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "google/gemini-2.5-flash",
+    label: "Google Gemini 2.5 Flash (Recomendado)",
+    description: "Rápido e econômico para consultas, simulações e análises.",
+  },
+  {
+    value: "google/gemini-3-flash",
+    label: "Google Gemini 3 Flash",
+    description: "Nova geração Flash com raciocínio aprimorado.",
+  },
+  {
+    value: "openai/gpt-5.4-mini",
+    label: "OpenAI GPT-5.4 Mini",
+    description: "Excelente custo-benefício para tool calling estruturado.",
+  },
+  {
+    value: "openai/gpt-5.4",
+    label: "OpenAI GPT-5.4",
+    description: "Modelo principal de alta precisão analítica.",
+  },
+  {
+    value: "anthropic/claude-haiku-4.5",
+    label: "Anthropic Claude Haiku 4.5",
+    description: "Respostas rápidas com ótima clareza textual.",
+  },
+  {
+    value: "anthropic/claude-sonnet-4.6",
+    label: "Anthropic Claude Sonnet 4.6",
+    description: "Raciocínio estratégico avançado para diagnósticos.",
+  },
+];
 
 export const DEFAULT_SYSTEM_PARAMETERS: SystemParametersDTO = {
   useVolumetricWeight: true,
@@ -42,6 +82,9 @@ export const DEFAULT_SYSTEM_PARAMETERS: SystemParametersDTO = {
   lowMarginThreshold: 15,
   negotiationExpiryWarningDays: 7,
   defaultPageSize: 25,
+  enableInventoryManagement: true,
+  aiModel: "google/gemini-2.5-flash",
+  mlAutoSyncStock: false,
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -119,6 +162,16 @@ export function normalizeVolumetricMode(raw?: string | null): VolumetricMode {
     return raw;
   }
   return "global";
+}
+
+const VALID_AI_MODELS = new Set(AI_MODEL_OPTIONS.map((item) => item.value));
+
+export function normalizeAiModel(raw?: string | null): string {
+  const trimmed = raw?.trim();
+  if (trimmed && VALID_AI_MODELS.has(trimmed)) {
+    return trimmed;
+  }
+  return DEFAULT_SYSTEM_PARAMETERS.aiModel;
 }
 
 export function getDefaultTargetForMode(

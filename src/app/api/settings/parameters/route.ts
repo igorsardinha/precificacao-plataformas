@@ -5,6 +5,7 @@ import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
   getSystemParameters,
+  normalizeAiModel,
   normalizePricingMode,
   normalizeRoundingMode,
   type SystemParametersDTO,
@@ -34,6 +35,8 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const data = systemParametersSchema.parse(body);
 
+    const resolvedAiModel = normalizeAiModel(data.aiModel);
+
     const saved = await prisma.systemParameters.upsert({
       where: { id: 1 },
       update: {
@@ -48,6 +51,9 @@ export async function PATCH(request: Request) {
         lowMarginThreshold: data.lowMarginThreshold,
         negotiationExpiryWarningDays: data.negotiationExpiryWarningDays,
         defaultPageSize: data.defaultPageSize,
+        enableInventoryManagement: data.enableInventoryManagement,
+        aiModel: resolvedAiModel,
+        mlAutoSyncStock: data.mlAutoSyncStock,
       },
       create: {
         id: 1,
@@ -62,6 +68,9 @@ export async function PATCH(request: Request) {
         lowMarginThreshold: data.lowMarginThreshold,
         negotiationExpiryWarningDays: data.negotiationExpiryWarningDays,
         defaultPageSize: data.defaultPageSize,
+        enableInventoryManagement: data.enableInventoryManagement,
+        aiModel: resolvedAiModel,
+        mlAutoSyncStock: data.mlAutoSyncStock,
       },
     });
 
@@ -74,6 +83,8 @@ export async function PATCH(request: Request) {
       entityId: "1",
       summary: `Atualizou parâmetros do sistema (frete cubado: ${
         saved.useVolumetricWeight ? "sim" : "não"
+      }, gestão de estoque: ${
+        saved.enableInventoryManagement ? "sim" : "não"
       }, modo padrão: ${saved.defaultPricingMode}).`,
       details: data,
       request,
@@ -91,6 +102,9 @@ export async function PATCH(request: Request) {
       lowMarginThreshold: Number(saved.lowMarginThreshold),
       negotiationExpiryWarningDays: saved.negotiationExpiryWarningDays,
       defaultPageSize: saved.defaultPageSize,
+      enableInventoryManagement: saved.enableInventoryManagement,
+      aiModel: normalizeAiModel(saved.aiModel),
+      mlAutoSyncStock: saved.mlAutoSyncStock,
       updatedAt: saved.updatedAt.toISOString(),
     };
 

@@ -25,6 +25,7 @@ export interface HeaderNotificationsInput {
   productsWithoutCostCount: number;
   lossPricesCount: number;
   stalePricingTablesCount?: number;
+  lowStockProductsCount?: number;
   expiringDaysWindow?: number;
 }
 
@@ -65,6 +66,18 @@ export function buildHeaderNotifications(
         "Custos de produtos mudaram após salvar a tabela. Recalcule em 1 clique.",
       href: "/precificacao/tabelas?status=stale",
       count: input.stalePricingTablesCount,
+    });
+  }
+
+  if ((input.lowStockProductsCount ?? 0) > 0) {
+    items.push({
+      id: "low-stock",
+      severity: "warning",
+      title: `${input.lowStockProductsCount} item(ns) com estoque crítico`,
+      description:
+        "Há SKUs zerados ou abaixo do estoque mínimo configurado.",
+      href: "/estoque",
+      count: input.lowStockProductsCount,
     });
   }
 
@@ -135,6 +148,9 @@ export async function getHeaderNotificationsForUser(
       canViewPlatforms;
 
     const sysParams = await getSystemParameters();
+    const canViewInventory =
+      sysParams.enableInventoryManagement &&
+      hasPermission(user.permissions, "inventory:view");
     const expiringDaysWindow = Math.max(1, sysParams.negotiationExpiryWarningDays);
 
     const todayStr = now.toISOString().slice(0, 10);
@@ -150,6 +166,7 @@ export async function getHeaderNotificationsForUser(
       savedPricesForLossCheck,
       pricingTablesRaw,
       productsMap,
+      stockBalancesRaw,
     ] = await Promise.all([
       canViewNegotiations
         ? prisma.specialNegotiation.count({
@@ -210,6 +227,16 @@ export async function getHeaderNotificationsForUser(
           })
         : Promise.resolve([]),
       canViewTables ? loadSerializedProductsMap() : Promise.resolve(new Map()),
+      canViewInventory
+        ? prisma.stockBalance.findMany({
+            select: {
+              productId: true,
+              quantityOnHand: true,
+              quantityReserved: true,
+              minStock: true,
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     let lossPricesCount = 0;
@@ -274,6 +301,22 @@ export async function getHeaderNotificationsForUser(
       }
     }
 
+    let lowStockProductsCount = 0;
+    if (canViewInventory && stockBalancesRaw.length > 0) {
+      const grouped = new Map<number, { avail: number; min: number }>();
+      for (const b of stockBalancesRaw) {
+        const cur = grouped.get(b.productId) ?? { avail: 0, min: 0 };
+        cur.avail += Math.max(0, b.quantityOnHand - b.quantityReserved);
+        cur.min += b.minStock;
+        grouped.set(b.productId, cur);
+      }
+      for (const agg of grouped.values()) {
+        if (agg.avail <= 0 || (agg.min > 0 && agg.avail <= agg.min)) {
+          lowStockProductsCount += 1;
+        }
+      }
+    }
+
     return buildHeaderNotifications({
       usesDefaultPassword: user.usesDefaultPassword,
       expiredNegotiationsCount,
@@ -281,6 +324,7 @@ export async function getHeaderNotificationsForUser(
       productsWithoutCostCount,
       lossPricesCount,
       stalePricingTablesCount,
+      lowStockProductsCount,
       expiringDaysWindow,
     });
   } catch (error) {
