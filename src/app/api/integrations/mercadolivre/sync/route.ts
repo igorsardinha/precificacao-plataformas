@@ -9,11 +9,23 @@ import {
 } from "@/lib/mercadolivre-api";
 import { matchListingToProduct } from "@/lib/mercadolivre-utils";
 import { prisma } from "@/lib/prisma";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 export async function POST(request: Request) {
   try {
     const auth = await requireApiPermission("integrations:manage");
     if (auth.response) return auth.response;
+
+    const sysParams = await getSystemParameters();
+    if (!sysParams.enableMarketplaceIntegrations) {
+      return NextResponse.json(
+        {
+          error:
+            "As Integrações de Marketplace estão desativadas nos Parâmetros do Sistema.",
+        },
+        { status: 400 }
+      );
+    }
 
     const connection = await prisma.marketplaceConnection.findUnique({
       where: { provider: ML_PROVIDER_KEY },

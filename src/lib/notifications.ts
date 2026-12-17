@@ -275,6 +275,7 @@ export async function getHeaderNotificationsForUser(
         feeTable,
         freight: Number(row.customFreight ?? 0),
         taxRateOnCost: sysParams.defaultTaxRateOnCost,
+        taxBaseMode: sysParams.taxBaseMode,
       });
       if (calc.netProfit < 0) {
         lossPricesCount += 1;
@@ -287,13 +288,19 @@ export async function getHeaderNotificationsForUser(
         useVolumetricWeight: sysParams.useVolumetricWeight,
         volumetricDivisor: sysParams.volumetricDivisor,
       };
+      const freeShippingOverrides = {
+        mandatoryThreshold: sysParams.freeShippingMandatoryThreshold,
+        minCost: sysParams.freeShippingMinCost,
+      };
       for (const rawTable of pricingTablesRaw) {
         const dto = serializePricingTable(rawTable);
         const staleness = evaluatePricingTableStaleness(
           dto,
           productsMap,
           undefined,
-          volumetricConfig
+          volumetricConfig,
+          sysParams.taxBaseMode,
+          freeShippingOverrides
         );
         if (staleness.isStale) {
           stalePricingTablesCount += 1;

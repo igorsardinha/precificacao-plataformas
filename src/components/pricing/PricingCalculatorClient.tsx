@@ -242,7 +242,8 @@ export function PricingCalculatorClient({
 
   // Outros acréscimos e outros descontos (ativáveis/inativáveis)
   const [enableOtherAdditions, setEnableOtherAdditions] = useState<boolean>(
-    matchedInitialTable?.enableOtherAdditions ?? false
+    matchedInitialTable?.enableOtherAdditions ??
+      systemParameters.defaultPackagingCost > 0
   );
   const [otherAdditionsType, setOtherAdditionsType] = useState<AdjustmentMode>(
     matchedInitialTable?.otherAdditionsType ?? "fixed"
@@ -251,7 +252,9 @@ export function PricingCalculatorClient({
     useState<string>(
       matchedInitialTable
         ? String(matchedInitialTable.defaultOtherAdditions)
-        : "0"
+        : systemParameters.defaultPackagingCost > 0
+          ? String(systemParameters.defaultPackagingCost)
+          : "0"
     );
 
   const [enableOtherDiscounts, setEnableOtherDiscounts] = useState<boolean>(
@@ -524,12 +527,16 @@ export function PricingCalculatorClient({
     return activeShippingTable;
   }, [activeShippingTable, activeShippingTableOwner]);
 
-  const mandatoryFreeShippingFrom =
+  const tableMandatoryFrom =
     effectiveStandardTable?.freeShippingMandatoryFrom ??
     optionalFreeShippingTable?.freeShippingMandatoryFrom ??
     null;
+  const mandatoryFreeShippingFrom =
+    tableMandatoryFrom !== null
+      ? systemParameters.freeShippingMandatoryThreshold
+      : null;
 
-  const optionalMinCost = optionalFreeShippingTable?.minCost ?? 12.95;
+  const optionalMinCost = systemParameters.freeShippingMinCost;
 
   const activePlatformFeeTables = useMemo(
     () => activePlatform?.feeTables ?? [],
@@ -906,6 +913,10 @@ export function PricingCalculatorClient({
               }
             : null,
           offerOptionalFreeShipping: rowOfferOptional,
+          freeShippingOverrides: {
+            mandatoryThreshold: systemParameters.freeShippingMandatoryThreshold,
+            minCost: systemParameters.freeShippingMinCost,
+          },
           input: {
             price: salePrice,
             weightKg: product.weight,
@@ -957,6 +968,7 @@ export function PricingCalculatorClient({
         feeTable: activeFeeTableInput,
         freight: freightValue,
         taxRateOnCost,
+        taxBaseMode: systemParameters.taxBaseMode,
         otherAdditions: effectiveOtherAddition,
         otherAdditionsType,
         otherDiscounts: effectiveOtherDiscount,
@@ -1006,6 +1018,9 @@ export function PricingCalculatorClient({
     effectiveVolumetricInfo.volumetricDivisor,
     systemParameters.useVolumetricWeight,
     systemParameters.volumetricDivisor,
+    systemParameters.taxBaseMode,
+    systemParameters.freeShippingMandatoryThreshold,
+    systemParameters.freeShippingMinCost,
   ]);
 
   const summary = useMemo(() => {
@@ -1066,6 +1081,7 @@ export function PricingCalculatorClient({
       fixedFee,
       feeTable: activeFeeTableInput,
       taxRateOnCost,
+      taxBaseMode: systemParameters.taxBaseMode,
       otherAdditions: effectiveOtherAddition,
       otherAdditionsType,
       otherDiscounts: effectiveOtherDiscount,
@@ -1107,6 +1123,11 @@ export function PricingCalculatorClient({
                   }
                 : null,
               offerOptionalFreeShipping: rowOfferOptional,
+              freeShippingOverrides: {
+                mandatoryThreshold:
+                  systemParameters.freeShippingMandatoryThreshold,
+                minCost: systemParameters.freeShippingMinCost,
+              },
               input: {
                 price: candidatePrice,
                 weightKg: product.weight,
@@ -1275,6 +1296,143 @@ export function PricingCalculatorClient({
         "Informe um nome com pelo menos 2 caracteres para a tabela."
       );
       return;
+    }
+
+    if (systemParameters.blockNegativeMargin) {
+      const calcByProductId = new Map(
+        calculatedRows.map((row) => [row.product.id, row])
+      );
+      const violatingSkus: string[] = [];
+
+      for (const product of products) {
+        if (!includedProductIdSet.has(product.id)) continue;
+        const key = priceKey(activePlatform.id, product.id);
+        const salePrice = Math.max(0, parseDecimal(salePriceInputs[key] ?? ""));
+        if (salePrice <= 0) continue;
+
+        const existingRow = calcByProductId.get(product.id);
+        let netProfit = existingRow?.netProfit ?? 0;
+        let profitMarginPercent = existingRow?.profitMarginPercent ?? 0;
+
+        if (!existingRow) {
+          const rawCustomFreight = customFreightInputs[key];
+          const hasCustomFreight =
+            rawCustomFreight !== undefined && rawCustomFreight.trim() !== "";
+          const rowOfferOptional =
+            activeShippingTable?.shippingType === "frete_gratis_opcional"
+              ? true
+              : Boolean(optionalFreeShippingByKey[key]);
+          let freightValue = defaultFreight;
+
+          if (hasCustomFreight) {
+            freightValue = Math.max(0, parseDecimal(rawCustomFreight));
+          } else if (activeShippingTable) {
+            const lookup = resolvePlatformShippingCost({
+              standardTable: effectiveStandardTable
+                ? {
+                    meta: {
+                      capHalfPriceBelow:
+                        effectiveStandardTable.capHalfPriceBelow,
+                      minCost: effectiveStandardTable.minCost,
+                      freeShippingMandatoryFrom:
+                        effectiveStandardTable.freeShippingMandatoryFrom,
+                      volumetricMode: effectiveStandardTable.volumetricMode,
+                      volumetricDivisor:
+                        effectiveStandardTable.volumetricDivisor,
+                    },
+                    rules: effectiveStandardTable.rules,
+                  }
+                : null,
+              optionalFreeShippingTable: optionalFreeShippingTable
+                ? {
+                    meta: {
+                      capHalfPriceBelow:
+                        optionalFreeShippingTable.capHalfPriceBelow,
+                      minCost: optionalFreeShippingTable.minCost,
+                      freeShippingMandatoryFrom:
+                        optionalFreeShippingTable.freeShippingMandatoryFrom,
+                      volumetricMode:
+                        optionalFreeShippingTable.volumetricMode,
+                      volumetricDivisor:
+                        optionalFreeShippingTable.volumetricDivisor,
+                    },
+                    rules: optionalFreeShippingTable.rules,
+                  }
+                : null,
+              offerOptionalFreeShipping: rowOfferOptional,
+              freeShippingOverrides: {
+                mandatoryThreshold:
+                  systemParameters.freeShippingMandatoryThreshold,
+                minCost: systemParameters.freeShippingMinCost,
+              },
+              input: {
+                price: salePrice,
+                weightKg: product.weight,
+                widthCm: product.width,
+                lengthCm: product.length,
+                heightCm: product.height,
+                useVolumetricWeight: systemParameters.useVolumetricWeight,
+                volumetricDivisor: systemParameters.volumetricDivisor,
+              },
+            });
+            if (lookup.matched && lookup.finalCost !== null) {
+              freightValue = lookup.finalCost;
+            }
+          }
+
+          const rawAdd = otherAdditionsByKey[key] ?? "";
+          const effectiveAdd = enableOtherAdditions
+            ? rawAdd.trim() !== ""
+              ? Math.max(0, parseDecimal(rawAdd))
+              : defaultOtherAdditions
+            : 0;
+          const rawDisc = otherDiscountsByKey[key] ?? "";
+          const effectiveDisc = enableOtherDiscounts
+            ? rawDisc.trim() !== ""
+              ? Math.max(0, parseDecimal(rawDisc))
+              : defaultOtherDiscounts
+            : 0;
+
+          const fallbackCalc = calculatePricingRow({
+            costPrice: product.effectiveCostPrice,
+            salePrice,
+            commissionRate,
+            fixedFee,
+            feeTable: activeFeeTableInput,
+            freight: freightValue,
+            taxRateOnCost,
+            taxBaseMode: systemParameters.taxBaseMode,
+            otherAdditions: effectiveAdd,
+            otherAdditionsType,
+            otherDiscounts: effectiveDisc,
+            otherDiscountsType,
+          });
+          netProfit = fallbackCalc.netProfit;
+          profitMarginPercent = fallbackCalc.profitMarginPercent;
+        }
+
+        const violatesMinMargin =
+          product.minMarginPercent !== null &&
+          profitMarginPercent < product.minMarginPercent;
+
+        if (netProfit < 0 || violatesMinMargin) {
+          violatingSkus.push(
+            `${product.sku} (${profitMarginPercent.toFixed(1)}%)`
+          );
+        }
+      }
+
+      if (violatingSkus.length > 0) {
+        const preview = violatingSkus.slice(0, 4).join(", ");
+        const suffix =
+          violatingSkus.length > 4
+            ? ` e +${violatingSkus.length - 4} item(ns)`
+            : "";
+        setSaveFormError(
+          `Bloqueado pelo parâmetro "Travar margem negativa/mínima": ajuste os SKUs ${preview}${suffix} antes de salvar.`
+        );
+        return;
+      }
     }
 
     setSaving(true);
@@ -2017,7 +2175,9 @@ export function PricingCalculatorClient({
               htmlFor="calc-tax-cost"
               className="mb-1 block text-xs font-medium text-slate-600"
             >
-              Imposto s/ Custo (%)
+              {systemParameters.taxBaseMode === "sale"
+                ? "Imposto s/ Venda (%)"
+                : "Imposto s/ Custo (%)"}
             </label>
             <input
               id="calc-tax-cost"
@@ -2582,7 +2742,11 @@ export function PricingCalculatorClient({
                     </th>
                   ) : null}
                   {isColVisible("taxOnCost") ? (
-                    <th className="px-4 py-3 text-right">IMPOSTO s/ CUSTO</th>
+                    <th className="px-4 py-3 text-right">
+                      {systemParameters.taxBaseMode === "sale"
+                        ? "IMPOSTO s/ VENDA"
+                        : "IMPOSTO s/ CUSTO"}
+                    </th>
                   ) : null}
                   {isColVisible("grossProfit") ? (
                     <th className="px-4 py-3 text-right">
@@ -3119,7 +3283,9 @@ export function PricingCalculatorClient({
           </code>
           {" • "}
           <code>
-            LUCRO LÍQ. = L. BRUTO - (CUSTO × {taxRateOnCost}%)
+            LUCRO LÍQ. = L. BRUTO - (
+            {systemParameters.taxBaseMode === "sale" ? "VENDA" : "CUSTO"} ×{" "}
+            {taxRateOnCost}%)
           </code>
           {" • "}
           <code>% LUCRO = (LUCRO LÍQ. ÷ Valor VENDA) × 100</code>

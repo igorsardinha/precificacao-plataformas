@@ -5,6 +5,7 @@ import {
   normalizeAiModel,
   normalizePricingMode,
   normalizeRoundingMode,
+  normalizeTaxBaseMode,
   type SystemParametersDTO,
 } from "./system-parameters-shared";
 
@@ -36,6 +37,23 @@ export const getSystemParameters = cache(
         enableInventoryManagement: row.enableInventoryManagement,
         aiModel: normalizeAiModel(row.aiModel),
         mlAutoSyncStock: row.mlAutoSyncStock,
+        taxBaseMode: normalizeTaxBaseMode(row.taxBaseMode),
+        freeShippingMandatoryThreshold: Number(
+          row.freeShippingMandatoryThreshold
+        ),
+        freeShippingMinCost: Number(row.freeShippingMinCost),
+        defaultPackagingCost: Number(row.defaultPackagingCost),
+        blockNegativeMargin: row.blockNegativeMargin,
+        allowNegativeStock: row.allowNegativeStock,
+        defaultMinStock: row.defaultMinStock,
+        defaultSafetyBuffer: row.defaultSafetyBuffer,
+        autoUpdateCostWithCmp: row.autoUpdateCostWithCmp,
+        mlMaxPriceDropPercent: Number(row.mlMaxPriceDropPercent),
+        enableAiCopilot: row.enableAiCopilot,
+        enableMarketplaceIntegrations: row.enableMarketplaceIntegrations,
+        auditRetentionDays: row.auditRetentionDays,
+        sessionExpirationDays: row.sessionExpirationDays,
+        forceDefaultPasswordChange: row.forceDefaultPasswordChange,
         updatedAt: row.updatedAt.toISOString(),
       };
     } catch {

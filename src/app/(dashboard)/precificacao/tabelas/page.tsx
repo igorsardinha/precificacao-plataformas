@@ -130,13 +130,19 @@ export default async function PricingTablesListPage({
     useVolumetricWeight: systemParameters.useVolumetricWeight,
     volumetricDivisor: systemParameters.volumetricDivisor,
   };
+  const freeShippingOverrides = {
+    mandatoryThreshold: systemParameters.freeShippingMandatoryThreshold,
+    minCost: systemParameters.freeShippingMinCost,
+  };
   const stalenessByTableId: Record<number, PricingTableStalenessDTO> = {};
   for (const table of serializedTables) {
     stalenessByTableId[table.id] = evaluatePricingTableStaleness(
       table,
       productsMap,
       platformsWithShippingMap,
-      volumetricConfig
+      volumetricConfig,
+      systemParameters.taxBaseMode,
+      freeShippingOverrides
     );
   }
 

@@ -291,10 +291,16 @@ export interface ShippingTableBundle {
   rules: readonly ShippingRuleLike[];
 }
 
+export interface FreeShippingOverrides {
+  mandatoryThreshold?: number;
+  minCost?: number;
+}
+
 export interface ResolvePlatformShippingParams {
   standardTable: ShippingTableBundle | null;
   optionalFreeShippingTable?: ShippingTableBundle | null;
   offerOptionalFreeShipping: boolean;
+  freeShippingOverrides?: FreeShippingOverrides;
   input: ShippingLookupInput;
 }
 
@@ -309,6 +315,7 @@ export function resolvePlatformShippingCost(
     standardTable,
     optionalFreeShippingTable,
     offerOptionalFreeShipping,
+    freeShippingOverrides,
     input,
   } = params;
 
@@ -317,26 +324,34 @@ export function resolvePlatformShippingCost(
     Math.round((Number(input.price) || 0) * 100) / 100
   );
 
-  const mandatoryFrom =
+  const tableMandatoryFrom =
     standardTable?.meta.freeShippingMandatoryFrom ??
     optionalFreeShippingTable?.meta.freeShippingMandatoryFrom ??
     null;
+  const mandatoryFrom =
+    tableMandatoryFrom !== null
+      ? (freeShippingOverrides?.mandatoryThreshold ?? tableMandatoryFrom)
+      : null;
 
-  // 1. A partir de R$ 79,00: frete grátis obrigatório
+  // 1. A partir do limiar (padrão R$ 79,00): frete grátis obrigatório
   if (mandatoryFrom !== null && roundedPrice >= mandatoryFrom) {
     const targetTable = standardTable ?? optionalFreeShippingTable ?? null;
     if (!targetTable) {
       return findShippingCost({ capHalfPriceBelow: null }, [], input);
     }
-    const result = findShippingCost(targetTable.meta, targetTable.rules, input);
+    const result = findShippingCost(
+      { ...targetTable.meta, freeShippingMandatoryFrom: mandatoryFrom },
+      targetTable.rules,
+      input
+    );
     return {
       ...result,
       freeShippingStatus: "mandatory",
     };
   }
 
-  // 2. Abaixo de R$ 79,00 com frete grátis opcional ativado:
-  //    Sem teto de 50% e piso mínimo de R$ 12,95 (valores abaixo de R$ 12,95 não existem).
+  // 2. Abaixo do limiar com frete grátis opcional ativado:
+  //    Sem teto de 50% e piso mínimo configurável (padrão R$ 12,95).
   if (
     mandatoryFrom !== null &&
     roundedPrice < mandatoryFrom &&
@@ -350,10 +365,12 @@ export function resolvePlatformShippingCost(
       };
     }
 
-    const enforcedMinCost = targetTable.meta.minCost ?? 12.95;
+    const enforcedMinCost =
+      freeShippingOverrides?.minCost ?? targetTable.meta.minCost ?? 12.95;
     const result = findShippingCost(
       {
         ...targetTable.meta,
+        freeShippingMandatoryFrom: mandatoryFrom,
         capHalfPriceBelow: null,
         minCost: enforcedMinCost,
       },
@@ -361,19 +378,40 @@ export function resolvePlatformShippingCost(
       input
     );
 
+    if (!result.matched && standardTable && targetTable !== standardTable) {
+      const fallbackResult = findShippingCost(
+        {
+          ...standardTable.meta,
+          freeShippingMandatoryFrom: mandatoryFrom,
+          capHalfPriceBelow: null,
+          minCost: enforcedMinCost,
+        },
+        standardTable.rules,
+        input
+      );
+      return {
+        ...fallbackResult,
+        freeShippingStatus: "optional_enabled",
+      };
+    }
+
     return {
       ...result,
       freeShippingStatus: "optional_enabled",
     };
   }
 
-  // 3. Caso padrão (abaixo de R$ 79,00 sem frete grátis opcional, ou sem regra)
+  // 3. Caso padrão (abaixo do limiar sem frete grátis opcional, ou sem regra)
   const targetTable = standardTable ?? optionalFreeShippingTable ?? null;
   if (!targetTable) {
     return findShippingCost({ capHalfPriceBelow: null }, [], input);
   }
 
-  const result = findShippingCost(targetTable.meta, targetTable.rules, input);
+  const result = findShippingCost(
+    { ...targetTable.meta, freeShippingMandatoryFrom: mandatoryFrom },
+    targetTable.rules,
+    input
+  );
   return {
     ...result,
     freeShippingStatus: mandatoryFrom !== null ? "optional_disabled" : "none",

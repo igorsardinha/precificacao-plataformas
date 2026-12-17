@@ -6,6 +6,7 @@ import {
   cleanupExpiredAuthRecords,
   isValidCronAuthorization,
 } from "@/lib/maintenance";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,11 @@ async function runMaintenance(request: Request) {
       actorEmail = auth.user.email;
     }
 
-    const result = await cleanupExpiredAuthRecords();
+    const sysParams = await getSystemParameters();
+    const result = await cleanupExpiredAuthRecords(
+      new Date(),
+      sysParams.auditRetentionDays
+    );
 
     await recordAuditLog({
       userId: actorUserId,

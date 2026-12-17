@@ -389,10 +389,25 @@ model SystemParameters {
   lowMarginThreshold           Decimal  @default(15) @db.Decimal(5, 2)
   negotiationExpiryWarningDays Int      @default(7)
   defaultPageSize              Int      @default(25)
-  enableInventoryManagement    Boolean  @default(true)
-  aiModel                      String   @default("google/gemini-2.5-flash")
-  mlAutoSyncStock              Boolean  @default(false)
-  updatedAt                    DateTime @updatedAt
+  enableInventoryManagement       Boolean  @default(true)
+  aiModel                         String   @default("google/gemini-2.5-flash")
+  mlAutoSyncStock                 Boolean  @default(false)
+  taxBaseMode                     String   @default("cost")
+  freeShippingMandatoryThreshold  Decimal  @default(79.00) @db.Decimal(10, 2)
+  freeShippingMinCost             Decimal  @default(12.95) @db.Decimal(10, 2)
+  defaultPackagingCost            Decimal  @default(0.00) @db.Decimal(10, 2)
+  blockNegativeMargin             Boolean  @default(false)
+  allowNegativeStock              Boolean  @default(false)
+  defaultMinStock                 Int      @default(0)
+  defaultSafetyBuffer             Int      @default(0)
+  autoUpdateCostWithCmp           Boolean  @default(false)
+  mlMaxPriceDropPercent           Decimal  @default(0.00) @db.Decimal(5, 2)
+  enableAiCopilot                 Boolean  @default(true)
+  enableMarketplaceIntegrations   Boolean  @default(true)
+  auditRetentionDays              Int      @default(180)
+  sessionExpirationDays           Int      @default(7)
+  forceDefaultPasswordChange      Boolean  @default(false)
+  updatedAt                       DateTime @updatedAt
 }
 
 model Warehouse {

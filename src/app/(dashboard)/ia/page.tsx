@@ -1,3 +1,5 @@
+import { Bot, SlidersHorizontal } from "lucide-react";
+import Link from "next/link";
 import { AiCopilotClient } from "@/components/ai/AiCopilotClient";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { detectAiProvider, resolveAiModelId } from "@/lib/ai-config";
@@ -19,6 +21,32 @@ export default async function CopilotoIaPage() {
   }
 
   const context = await loadAiOperationalContext();
+  if (!context.sysParams.enableAiCopilot) {
+    return (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+          <Bot className="h-6 w-6" aria-hidden="true" />
+        </div>
+        <h1 className="mt-3 text-lg font-bold text-slate-900">
+          Copiloto de IA desativado
+        </h1>
+        <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
+          O parâmetro global &ldquo;Ativar Copiloto de IA&rdquo; está desativado
+          nas configurações do sistema.
+        </p>
+        {hasPermission(user.permissions, "parameters:view") ? (
+          <Link
+            href="/parametros"
+            className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            <span>Ativar em Parâmetros</span>
+          </Link>
+        ) : null}
+      </div>
+    );
+  }
+
   const providerStatus = detectAiProvider();
 
   return (

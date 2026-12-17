@@ -51,6 +51,8 @@ interface NavItem {
   badge?: string;
   permissions: PermissionCode[];
   requiresInventoryEnabled?: boolean;
+  requiresAiEnabled?: boolean;
+  requiresIntegrationsEnabled?: boolean;
   icon:
     | "dashboard"
     | "reports"
@@ -98,6 +100,7 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/ia",
         label: "Copiloto IA",
         permissions: ["ai:use"],
+        requiresAiEnabled: true,
         icon: "ai",
       },
     ],
@@ -173,6 +176,7 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Mercado Livre",
         badge: "BETA",
         permissions: ["integrations:view"],
+        requiresIntegrationsEnabled: true,
         icon: "ml-integration",
       },
     ],
@@ -258,17 +262,25 @@ export function AppShell({
   user,
   branding,
   enableInventoryManagement = true,
+  enableAiCopilot = true,
+  enableMarketplaceIntegrations = true,
+  forceDefaultPasswordChange = false,
   initialNotifications = [],
   children,
 }: {
   user: AuthUser;
   branding: BrandingSettingsDTO;
   enableInventoryManagement?: boolean;
+  enableAiCopilot?: boolean;
+  enableMarketplaceIntegrations?: boolean;
+  forceDefaultPasswordChange?: boolean;
   initialNotifications?: HeaderNotificationItem[];
   children: ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const mustChangeDefaultPassword =
+    forceDefaultPasswordChange && user.usesDefaultPassword;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<
@@ -288,6 +300,12 @@ export function AppShell({
     notificationOverride && notificationOverride.base === initialNotifications
       ? notificationOverride.items
       : initialNotifications;
+
+  useEffect(() => {
+    if (mustChangeDefaultPassword && pathname !== "/perfil") {
+      router.replace("/perfil");
+    }
+  }, [mustChangeDefaultPassword, pathname, router]);
 
   useEffect(() => {
     if (!notificationsOpen) return;
@@ -342,6 +360,8 @@ export function AppShell({
     items: group.items.filter(
       (item) =>
         (!item.requiresInventoryEnabled || enableInventoryManagement) &&
+        (!item.requiresAiEnabled || enableAiCopilot) &&
+        (!item.requiresIntegrationsEnabled || enableMarketplaceIntegrations) &&
         item.permissions.every((perm) => hasPermission(user.permissions, perm))
     ),
   })).filter((group) => group.items.length > 0);
@@ -687,7 +707,46 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          {mustChangeDefaultPassword && pathname !== "/perfil" ? (
+            <div className="mx-auto max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center shadow-xs">
+              <KeyRound
+                className="mx-auto h-8 w-8 text-amber-600"
+                aria-hidden="true"
+              />
+              <h2 className="mt-3 text-base font-bold text-amber-900">
+                Troca de senha padrão obrigatória
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-amber-800">
+                Por segurança, altere sua senha padrão no primeiro acesso antes
+                de navegar pelos demais módulos do sistema.
+              </p>
+              <Link
+                href="/perfil"
+                className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-amber-700"
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Alterar minha senha agora</span>
+              </Link>
+            </div>
+          ) : (
+            <>
+              {mustChangeDefaultPassword ? (
+                <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                  <KeyRound
+                    className="h-4 w-4 shrink-0 text-amber-600"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Por política de segurança, altere sua senha padrão abaixo
+                    para liberar o acesso completo aos demais módulos.
+                  </span>
+                </div>
+              ) : null}
+              {children}
+            </>
+          )}
+        </main>
       </div>
 
       <WhatsNewModal

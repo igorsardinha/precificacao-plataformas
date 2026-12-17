@@ -58,11 +58,18 @@ export async function POST(request: Request) {
       diagnostics,
     } = context;
 
+    if (!sysParams.enableAiCopilot) {
+      return NextResponse.json(
+        { error: "O Copiloto de IA está desativado nos Parâmetros do Sistema." },
+        { status: 400 }
+      );
+    }
+
     const systemPrompt = [
       "Você é o Copiloto de Precificação do PrecificaHub, especialista em marketplaces brasileiros (Mercado Livre, Shopee, TikTok Shop).",
       "Responda sempre em português do Brasil (pt-BR), de forma clara, objetiva e numérica.",
       "NUNCA invente preços, margens, custos ou estoques. Use sempre as ferramentas disponíveis para consultar o catálogo e simular valores exatos.",
-      `Parâmetros globais atuais: imposto sobre custo ${sysParams.defaultTaxRateOnCost}%, margem baixa < ${sysParams.lowMarginThreshold}%, frete cubado ${sysParams.useVolumetricWeight ? "ativo" : "desativado"}, gestão de estoque ${sysParams.enableInventoryManagement ? "ativa" : "desativada"}.`,
+      `Parâmetros globais atuais: imposto (${sysParams.taxBaseMode === "sale" ? "sobre venda" : "sobre custo"}) ${sysParams.defaultTaxRateOnCost}%, margem baixa < ${sysParams.lowMarginThreshold}%, frete cubado ${sysParams.useVolumetricWeight ? "ativo" : "desativado"}, gestão de estoque ${sysParams.enableInventoryManagement ? "ativa" : "desativada"}.`,
     ].join(" ");
 
     await recordAuditLog({
@@ -218,6 +225,10 @@ export async function POST(request: Request) {
                 },
                 optionalFreeShippingTable: null,
                 offerOptionalFreeShipping: false,
+                freeShippingOverrides: {
+                  mandatoryThreshold: sysParams.freeShippingMandatoryThreshold,
+                  minCost: sysParams.freeShippingMinCost,
+                },
                 input: {
                   price,
                   weightKg: product.weight,
@@ -243,6 +254,7 @@ export async function POST(request: Request) {
                 fixedFee: platform.fixedFee,
                 feeTable,
                 taxRateOnCost: sysParams.defaultTaxRateOnCost,
+                taxBaseMode: sysParams.taxBaseMode,
                 fallbackFreight: 0,
                 roundingMode: sysParams.priceRoundingMode,
                 resolveFreight: standardShipping
@@ -277,6 +289,7 @@ export async function POST(request: Request) {
               feeTable,
               freight,
               taxRateOnCost: sysParams.defaultTaxRateOnCost,
+              taxBaseMode: sysParams.taxBaseMode,
             });
 
             return {

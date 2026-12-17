@@ -10,6 +10,7 @@ import {
 import type {
   PriceRoundingMode,
   PricingCalculationMode,
+  TaxBaseMode,
   VolumetricConfig,
 } from "./system-parameters-shared";
 
@@ -23,6 +24,7 @@ export interface PricingCalculationInput {
   feeTable?: FeeTableCalculationInput | null;
   freight: number;
   taxRateOnCost?: number;
+  taxBaseMode?: TaxBaseMode;
   otherAdditions?: number;
   otherAdditionsType?: AdjustmentMode;
   otherDiscounts?: number;
@@ -50,6 +52,7 @@ export interface SuggestSalePriceBaseInput {
   fixedFee: number;
   feeTable?: FeeTableCalculationInput | null;
   taxRateOnCost?: number;
+  taxBaseMode?: TaxBaseMode;
   otherAdditions?: number;
   otherAdditionsType?: AdjustmentMode;
   otherDiscounts?: number;
@@ -178,7 +181,13 @@ export function calculatePricingRow(
       otherAdditionsValue -
       otherDiscountsValue
   );
-  const taxOnCostValue = round2(costPrice * (taxRateOnCost / 100));
+  const taxBaseMode = input.taxBaseMode ?? "cost";
+  const taxOnCostValue =
+    taxBaseMode === "sale"
+      ? salePrice > 0
+        ? round2(salePrice * (taxRateOnCost / 100))
+        : 0
+      : round2(costPrice * (taxRateOnCost / 100));
   const netProfit = round2(grossProfit - taxOnCostValue);
   const profitMarginPercent =
     salePrice > 0 ? round2((netProfit / salePrice) * 100) : 0;
@@ -242,10 +251,14 @@ export function suggestSalePrice(
   const extraFixedValue =
     (addMode === "fixed" ? addAmt : 0) + (discMode === "fixed" ? discAmt : 0);
 
+  const taxBaseMode = input.taxBaseMode ?? "cost";
+  const taxPercentOnCost = taxBaseMode === "cost" ? taxRateOnCost : 0;
+  const taxPercentOnSale = taxBaseMode === "sale" ? taxRateOnCost : 0;
+
   const costMultiplier =
     input.pricingMode === "markup_net"
-      ? 1 + taxRateOnCost / 100 + targetValue / 100
-      : 1 + taxRateOnCost / 100;
+      ? 1 + taxPercentOnCost / 100 + targetValue / 100
+      : 1 + taxPercentOnCost / 100;
 
   const resolveFreightAt = (price: number, fallbackValue: number): number => {
     if (input.resolveFreight) {
@@ -315,10 +328,14 @@ export function suggestSalePrice(
     ) => {
       const denom =
         input.pricingMode === "markup_net"
-          ? 1 - effCommissionRate / 100 - extraPercentRate / 100
+          ? 1 -
+            effCommissionRate / 100 -
+            extraPercentRate / 100 -
+            taxPercentOnSale / 100
           : 1 -
             effCommissionRate / 100 -
             extraPercentRate / 100 -
+            taxPercentOnSale / 100 -
             targetValue / 100;
 
       if (denom <= 0.0001) return;
@@ -393,6 +410,7 @@ export function suggestSalePrice(
         feeTable,
         freight,
         taxRateOnCost,
+        taxBaseMode,
         otherAdditions: input.otherAdditions,
         otherAdditionsType: input.otherAdditionsType,
         otherDiscounts: input.otherDiscounts,
@@ -416,10 +434,14 @@ export function suggestSalePrice(
 
   const denominator =
     input.pricingMode === "markup_net"
-      ? 1 - commissionRate / 100 - extraPercentRate / 100
+      ? 1 -
+        commissionRate / 100 -
+        extraPercentRate / 100 -
+        taxPercentOnSale / 100
       : 1 -
         commissionRate / 100 -
         extraPercentRate / 100 -
+        taxPercentOnSale / 100 -
         targetValue / 100;
 
   if (denominator <= 0.0001) {

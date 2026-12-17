@@ -3,9 +3,13 @@ import {
   type FeeTableCalculationInput,
 } from "./fees";
 import { calculatePricingRow, type AdjustmentMode } from "./pricing";
-import { resolvePlatformShippingCost } from "./shipping";
+import {
+  resolvePlatformShippingCost,
+  type FreeShippingOverrides,
+} from "./shipping";
 import type {
   PricingCalculationMode,
+  TaxBaseMode,
   VolumetricConfig,
 } from "./system-parameters-shared";
 import type {
@@ -197,7 +201,9 @@ export interface BuildManagerReportInput {
   lowMarginThreshold?: number;
   expiringDaysWindow?: number;
   defaultTaxRateOnCost?: number;
+  taxBaseMode?: TaxBaseMode;
   volumetricConfig?: VolumetricConfig;
+  freeShippingOverrides?: FreeShippingOverrides;
   now?: Date;
 }
 
@@ -236,6 +242,7 @@ export function resolveFreightValue(params: {
   offerOptionalFreeShipping: boolean;
   fallbackFreight: number;
   volumetricConfig?: VolumetricConfig;
+  freeShippingOverrides?: FreeShippingOverrides;
 }): number {
   const {
     platform,
@@ -248,6 +255,7 @@ export function resolveFreightValue(params: {
     offerOptionalFreeShipping,
     fallbackFreight,
     volumetricConfig,
+    freeShippingOverrides,
   } = params;
 
   if (customFreight !== null && customFreight !== undefined) {
@@ -303,6 +311,7 @@ export function resolveFreightValue(params: {
         }
       : null,
     offerOptionalFreeShipping,
+    freeShippingOverrides,
     input: {
       price: salePrice,
       weightKg: product.weight,
@@ -380,7 +389,9 @@ export function buildManagerReport(
     input.defaultTaxRateOnCost !== undefined
       ? Math.max(0, Number(input.defaultTaxRateOnCost) || 0)
       : 10;
+  const taxBaseMode = input.taxBaseMode ?? "cost";
   const volumetricConfig = input.volumetricConfig;
+  const freeShippingOverrides = input.freeShippingOverrides;
   const now = input.now ?? new Date();
   const todayStr = now.toISOString().slice(0, 10);
 
@@ -421,6 +432,7 @@ export function buildManagerReport(
       offerOptionalFreeShipping: saved.offerOptionalFreeShipping,
       fallbackFreight: 0,
       volumetricConfig,
+      freeShippingOverrides,
     });
 
     const feeTable = resolveFeeTableForSelection(
@@ -437,6 +449,7 @@ export function buildManagerReport(
       feeTable,
       freight,
       taxRateOnCost: defaultTaxRateOnCost,
+      taxBaseMode,
     });
 
     const status = classifyMargin(
@@ -571,6 +584,7 @@ export function buildManagerReport(
           offerOptionalFreeShipping: item.offerOptionalFreeShipping,
           fallbackFreight: table.defaultFreight,
           volumetricConfig,
+          freeShippingOverrides,
         });
 
         const otherAdditions = table.enableOtherAdditions
@@ -594,6 +608,7 @@ export function buildManagerReport(
           feeTable,
           freight,
           taxRateOnCost: table.taxRateOnCost,
+          taxBaseMode,
           otherAdditions,
           otherAdditionsType: table.otherAdditionsType as AdjustmentMode,
           otherDiscounts,

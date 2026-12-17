@@ -1,5 +1,7 @@
 export type PricingCalculationMode = "margin" | "markup_net" | "markup_factor";
 
+export type TaxBaseMode = "cost" | "sale";
+
 export type PriceRoundingMode =
   | "none"
   | "end_90"
@@ -30,8 +32,40 @@ export interface SystemParametersDTO {
   enableInventoryManagement: boolean;
   aiModel: string;
   mlAutoSyncStock: boolean;
+  taxBaseMode: TaxBaseMode;
+  freeShippingMandatoryThreshold: number;
+  freeShippingMinCost: number;
+  defaultPackagingCost: number;
+  blockNegativeMargin: boolean;
+  allowNegativeStock: boolean;
+  defaultMinStock: number;
+  defaultSafetyBuffer: number;
+  autoUpdateCostWithCmp: boolean;
+  mlMaxPriceDropPercent: number;
+  enableAiCopilot: boolean;
+  enableMarketplaceIntegrations: boolean;
+  auditRetentionDays: number;
+  sessionExpirationDays: number;
+  forceDefaultPasswordChange: boolean;
   updatedAt: string;
 }
+
+export const TAX_BASE_MODE_OPTIONS: Array<{
+  value: TaxBaseMode;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "cost",
+    label: "Sobre o Custo (% s/ Custo)",
+    description: "Padrão atual: calcula imposto aplicando o percentual sobre o custo.",
+  },
+  {
+    value: "sale",
+    label: "Sobre a Venda (% s/ Faturamento)",
+    description: "Calcula imposto aplicando o percentual sobre o preço final de venda.",
+  },
+];
 
 export const AI_MODEL_OPTIONS: Array<{
   value: string;
@@ -85,6 +119,21 @@ export const DEFAULT_SYSTEM_PARAMETERS: SystemParametersDTO = {
   enableInventoryManagement: true,
   aiModel: "google/gemini-2.5-flash",
   mlAutoSyncStock: false,
+  taxBaseMode: "cost",
+  freeShippingMandatoryThreshold: 79,
+  freeShippingMinCost: 12.95,
+  defaultPackagingCost: 0,
+  blockNegativeMargin: false,
+  allowNegativeStock: false,
+  defaultMinStock: 0,
+  defaultSafetyBuffer: 0,
+  autoUpdateCostWithCmp: false,
+  mlMaxPriceDropPercent: 0,
+  enableAiCopilot: true,
+  enableMarketplaceIntegrations: true,
+  auditRetentionDays: 180,
+  sessionExpirationDays: 7,
+  forceDefaultPasswordChange: false,
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -141,6 +190,13 @@ export function normalizePricingMode(
     return raw;
   }
   return "margin";
+}
+
+export function normalizeTaxBaseMode(raw?: string | null): TaxBaseMode {
+  if (raw === "sale" || raw === "cost") {
+    return raw;
+  }
+  return "cost";
 }
 
 export function normalizeRoundingMode(raw?: string | null): PriceRoundingMode {

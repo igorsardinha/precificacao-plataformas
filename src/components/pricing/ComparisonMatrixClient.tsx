@@ -95,9 +95,14 @@ export function ComparisonMatrixClient({
         savedPrices,
         lowMarginThreshold,
         defaultTaxRateOnCost: systemParameters.defaultTaxRateOnCost,
+        taxBaseMode: systemParameters.taxBaseMode,
         volumetricConfig: {
           useVolumetricWeight: systemParameters.useVolumetricWeight,
           volumetricDivisor: systemParameters.volumetricDivisor,
+        },
+        freeShippingOverrides: {
+          mandatoryThreshold: systemParameters.freeShippingMandatoryThreshold,
+          minCost: systemParameters.freeShippingMinCost,
         },
         includeInactivePlatforms: includeInactive,
       }),
@@ -108,8 +113,11 @@ export function ComparisonMatrixClient({
       lowMarginThreshold,
       includeInactive,
       systemParameters.defaultTaxRateOnCost,
+      systemParameters.taxBaseMode,
       systemParameters.useVolumetricWeight,
       systemParameters.volumetricDivisor,
+      systemParameters.freeShippingMandatoryThreshold,
+      systemParameters.freeShippingMinCost,
     ]
   );
 

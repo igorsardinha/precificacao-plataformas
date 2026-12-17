@@ -28,6 +28,11 @@ export default async function DashboardLayout({
       user={user}
       branding={branding}
       enableInventoryManagement={systemParameters.enableInventoryManagement}
+      enableAiCopilot={systemParameters.enableAiCopilot}
+      enableMarketplaceIntegrations={
+        systemParameters.enableMarketplaceIntegrations
+      }
+      forceDefaultPasswordChange={systemParameters.forceDefaultPasswordChange}
       initialNotifications={initialNotifications}
     >
       {children}

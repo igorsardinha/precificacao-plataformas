@@ -20,6 +20,17 @@ export async function POST(request: Request) {
     const body = await request.json();
     const data = mlPublishSchema.parse(body);
 
+    const sysParams = await getSystemParameters();
+    if (!sysParams.enableMarketplaceIntegrations) {
+      return NextResponse.json(
+        {
+          error:
+            "As Integrações de Marketplace estão desativadas nos Parâmetros do Sistema.",
+        },
+        { status: 400 }
+      );
+    }
+
     const connection = await prisma.marketplaceConnection.findUnique({
       where: { provider: ML_PROVIDER_KEY },
     });
@@ -30,7 +41,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const sysParams = await getSystemParameters();
     const shouldIncludeStock =
       data.includeStock && sysParams.enableInventoryManagement;
 
@@ -97,6 +107,24 @@ export async function POST(request: Request) {
           reason: "SKU sem preço salvo para Mercado Livre no PrecificaHub.",
         });
         continue;
+      }
+
+      if (
+        targetPrice !== undefined &&
+        sysParams.mlMaxPriceDropPercent > 0 &&
+        Number(listing.channelPrice) > 0
+      ) {
+        const currentChannelPrice = Number(listing.channelPrice);
+        const dropPercent =
+          ((currentChannelPrice - targetPrice) / currentChannelPrice) * 100;
+        if (dropPercent > sysParams.mlMaxPriceDropPercent) {
+          failed.push({
+            id: listing.id,
+            externalItemId: listing.externalItemId,
+            reason: `Queda de preço de ${dropPercent.toFixed(1)}% excede a trava máxima de ${sysParams.mlMaxPriceDropPercent}% configurada em Parâmetros.`,
+          });
+          continue;
+        }
       }
 
       try {

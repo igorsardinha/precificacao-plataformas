@@ -3513,3 +3513,164 @@ describe("Importação de Planilha de Estoque", () => {
     assert.equal(parsed[3].parseError, "Custo unitário inválido.");
   });
 });
+
+describe("Parâmetros Expandidos (Imposto s/ Venda, Frete Grátis e Governança)", () => {
+  it("calcula e converge imposto sobre preço de venda (taxBaseMode: sale) vs sobre custo (cost)", () => {
+    const costResult = calculatePricingRow({
+      costPrice: 50,
+      salePrice: 100,
+      commissionRate: 15,
+      fixedFee: 5,
+      freight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+    // L. Bruto = 100 - 50 - 20 - 10 = 20; imposto 10% s/ custo = 5; Líq = 15
+    assert.equal(costResult.grossProfit, 20);
+    assert.equal(costResult.taxOnCostValue, 5);
+    assert.equal(costResult.netProfit, 15);
+
+    const saleResult = calculatePricingRow({
+      costPrice: 50,
+      salePrice: 100,
+      commissionRate: 15,
+      fixedFee: 5,
+      freight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "sale",
+    });
+    // imposto 10% s/ venda = 10; Líq = 20 - 10 = 10
+    assert.equal(saleResult.taxOnCostValue, 10);
+    assert.equal(saleResult.netProfit, 10);
+    assert.equal(saleResult.profitMarginPercent, 10);
+
+    const suggestedMarginSale = suggestSalePrice({
+      pricingMode: "margin",
+      costPrice: 50,
+      targetValue: 20,
+      commissionRate: 15,
+      fixedFee: 5,
+      fallbackFreight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "sale",
+    });
+    assert.ok(suggestedMarginSale !== null);
+    const checkMargin = calculatePricingRow({
+      costPrice: 50,
+      salePrice: suggestedMarginSale!,
+      commissionRate: 15,
+      fixedFee: 5,
+      freight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "sale",
+    });
+    assert.ok(Math.abs(checkMargin.profitMarginPercent - 20) <= 0.1);
+
+    const suggestedMarkupSale = suggestSalePrice({
+      pricingMode: "markup_net",
+      costPrice: 50,
+      targetValue: 40,
+      commissionRate: 15,
+      fixedFee: 5,
+      fallbackFreight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "sale",
+    });
+    assert.ok(suggestedMarkupSale !== null);
+    const checkMarkup = calculatePricingRow({
+      costPrice: 50,
+      salePrice: suggestedMarkupSale!,
+      commissionRate: 15,
+      fixedFee: 5,
+      freight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "sale",
+    });
+    assert.ok(Math.abs(checkMarkup.markupPercent - 40) <= 0.1);
+  });
+
+  it("respeita overrides globais de limiar e tarifa mínima de frete grátis", () => {
+    const [mlStandard, mlOptional] = buildMercadoLivreSeedTables();
+    const stdBundle = {
+      meta: {
+        capHalfPriceBelow: mlStandard.capHalfPriceBelow,
+        minCost: mlStandard.minCost,
+        freeShippingMandatoryFrom: mlStandard.freeShippingMandatoryFrom,
+      },
+      rules: mlStandard.rules.map((r, i) => ({ id: i + 1, ...r })),
+    };
+    const optBundle = {
+      meta: {
+        capHalfPriceBelow: mlOptional.capHalfPriceBelow,
+        minCost: mlOptional.minCost,
+        freeShippingMandatoryFrom: mlOptional.freeShippingMandatoryFrom,
+      },
+      rules: mlOptional.rules.map((r, i) => ({ id: i + 1000, ...r })),
+    };
+
+    // Com override para limiar 99, preço R$ 85 fica como opcional (não obrigatório)
+    const belowCustomThreshold = resolvePlatformShippingCost({
+      standardTable: stdBundle,
+      optionalFreeShippingTable: optBundle,
+      offerOptionalFreeShipping: true,
+      freeShippingOverrides: { mandatoryThreshold: 99, minCost: 15.5 },
+      input: { price: 85, weightKg: 0.2 },
+    });
+    assert.equal(belowCustomThreshold.freeShippingStatus, "optional_enabled");
+    assert.ok((belowCustomThreshold.finalCost ?? 0) >= 15.5);
+
+    const aboveCustomThreshold = resolvePlatformShippingCost({
+      standardTable: stdBundle,
+      optionalFreeShippingTable: optBundle,
+      offerOptionalFreeShipping: false,
+      freeShippingOverrides: { mandatoryThreshold: 99, minCost: 15.5 },
+      input: { price: 99.5, weightKg: 0.2 },
+    });
+    assert.equal(aboveCustomThreshold.freeShippingStatus, "mandatory");
+  });
+
+  it("preenche padrões exatos e valida intervalos dos novos campos de systemParametersSchema", () => {
+    const parsedDefaults = systemParametersSchema.parse({
+      useVolumetricWeight: true,
+      volumetricDivisor: 6000,
+      defaultPricingMode: "margin",
+      defaultTaxRateOnCost: 10,
+      defaultTargetMargin: 20,
+      defaultTargetMarkup: 50,
+      defaultTargetMarkupFactor: 2,
+      priceRoundingMode: "none",
+      lowMarginThreshold: 15,
+      negotiationExpiryWarningDays: 7,
+      defaultPageSize: 25,
+    });
+
+    assert.equal(parsedDefaults.taxBaseMode, "cost");
+    assert.equal(parsedDefaults.freeShippingMandatoryThreshold, 79);
+    assert.equal(parsedDefaults.freeShippingMinCost, 12.95);
+    assert.equal(parsedDefaults.defaultPackagingCost, 0);
+    assert.equal(parsedDefaults.blockNegativeMargin, false);
+    assert.equal(parsedDefaults.allowNegativeStock, false);
+    assert.equal(parsedDefaults.defaultMinStock, 0);
+    assert.equal(parsedDefaults.defaultSafetyBuffer, 0);
+    assert.equal(parsedDefaults.autoUpdateCostWithCmp, false);
+    assert.equal(parsedDefaults.mlMaxPriceDropPercent, 0);
+    assert.equal(parsedDefaults.enableAiCopilot, true);
+    assert.equal(parsedDefaults.enableMarketplaceIntegrations, true);
+    assert.equal(parsedDefaults.auditRetentionDays, 180);
+    assert.equal(parsedDefaults.sessionExpirationDays, 7);
+    assert.equal(parsedDefaults.forceDefaultPasswordChange, false);
+
+    assert.throws(() =>
+      systemParametersSchema.parse({
+        ...parsedDefaults,
+        auditRetentionDays: 10,
+      })
+    );
+    assert.throws(() =>
+      systemParametersSchema.parse({
+        ...parsedDefaults,
+        sessionExpirationDays: 120,
+      })
+    );
+  });
+});

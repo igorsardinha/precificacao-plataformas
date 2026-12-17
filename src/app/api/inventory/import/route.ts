@@ -343,8 +343,9 @@ export async function POST(request: Request) {
         `${matchedProduct.id}:${resolvedWarehouse.id}`
       );
       const currentOnHand = existing?.quantityOnHand ?? 0;
-      const currentMinStock = existing?.minStock ?? 0;
-      const currentSafetyBuffer = existing?.safetyBuffer ?? 0;
+      const currentMinStock = existing?.minStock ?? sysParams.defaultMinStock;
+      const currentSafetyBuffer =
+        existing?.safetyBuffer ?? sysParams.defaultSafetyBuffer;
       const currentAvgCost =
         existing?.averageCost !== null && existing?.averageCost !== undefined
           ? Number(existing.averageCost)
@@ -475,12 +476,26 @@ export async function POST(request: Request) {
                   warehouseId: item.warehouseId!,
                   quantityOnHand: item.newOnHand!,
                   quantityReserved: 0,
-                  minStock: item.newMinStock ?? 0,
-                  safetyBuffer: item.newSafetyBuffer ?? 0,
+                  minStock: item.newMinStock ?? sysParams.defaultMinStock,
+                  safetyBuffer:
+                    item.newSafetyBuffer ?? sysParams.defaultSafetyBuffer,
                   averageCost: item.newAverageCost,
                 },
               });
               applied += 1;
+
+              if (
+                sysParams.autoUpdateCostWithCmp &&
+                mode === "add_purchase" &&
+                item.unitCost !== null
+              ) {
+                await tx.product.update({
+                  where: { id: item.productId! },
+                  data: {
+                    costPrice: item.newAverageCost ?? item.unitCost,
+                  },
+                });
+              }
 
               if (item.delta !== 0) {
                 await tx.stockMovement.create({

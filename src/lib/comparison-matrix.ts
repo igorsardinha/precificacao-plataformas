@@ -14,7 +14,8 @@ import type {
   ProductPlatformPriceDTO,
   ShippingTableDTO,
 } from "./serializers";
-import type { VolumetricConfig } from "./system-parameters-shared";
+import type { FreeShippingOverrides } from "./shipping";
+import type { TaxBaseMode, VolumetricConfig } from "./system-parameters-shared";
 
 export interface SkuPlatformCellDTO {
   platformId: number;
@@ -71,7 +72,9 @@ export function buildSkuPlatformMatrix(input: {
   savedPrices: ProductPlatformPriceDTO[];
   lowMarginThreshold?: number;
   defaultTaxRateOnCost?: number;
+  taxBaseMode?: TaxBaseMode;
   volumetricConfig?: VolumetricConfig;
+  freeShippingOverrides?: FreeShippingOverrides;
   includeInactivePlatforms?: boolean;
 }): SkuPlatformMatrixResult {
   const lowMarginThreshold =
@@ -84,7 +87,9 @@ export function buildSkuPlatformMatrix(input: {
     Number.isFinite(input.defaultTaxRateOnCost)
       ? Math.max(0, input.defaultTaxRateOnCost)
       : 10;
+  const taxBaseMode = input.taxBaseMode ?? "cost";
   const volumetricConfig = input.volumetricConfig;
+  const freeShippingOverrides = input.freeShippingOverrides;
 
   const targetPlatforms = input.includeInactivePlatforms
     ? input.platforms
@@ -163,6 +168,7 @@ export function buildSkuPlatformMatrix(input: {
         offerOptionalFreeShipping: saved.offerOptionalFreeShipping,
         fallbackFreight: 0,
         volumetricConfig,
+        freeShippingOverrides,
       });
 
       const feeTable = resolveFeeTableForSelection(
@@ -179,6 +185,7 @@ export function buildSkuPlatformMatrix(input: {
         feeTable,
         freight,
         taxRateOnCost: defaultTaxRateOnCost,
+        taxBaseMode,
       });
 
       const status = classifyMargin(

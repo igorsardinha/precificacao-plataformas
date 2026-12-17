@@ -18,6 +18,13 @@ export async function POST(request: Request) {
     const context = await loadAiOperationalContext();
     const { sysParams, report, diagnostics } = context;
 
+    if (!sysParams.enableAiCopilot) {
+      return NextResponse.json(
+        { error: "O Copiloto de IA está desativado nos Parâmetros do Sistema." },
+        { status: 400 }
+      );
+    }
+
     let mode: "ai" | "deterministic" = "deterministic";
     let executiveNarrative = diagnostics.summaryText;
 

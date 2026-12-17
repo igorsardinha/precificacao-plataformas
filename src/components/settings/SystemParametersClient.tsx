@@ -7,8 +7,10 @@ import {
   Box,
   Calculator,
   CheckCircle2,
+  Link2,
   PackageCheck,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
   Truck,
 } from "lucide-react";
@@ -21,9 +23,11 @@ import {
   DEFAULT_SYSTEM_PARAMETERS,
   PRICE_ROUNDING_OPTIONS,
   PRICING_MODE_OPTIONS,
+  TAX_BASE_MODE_OPTIONS,
   type PriceRoundingMode,
   type PricingCalculationMode,
   type SystemParametersDTO,
+  type TaxBaseMode,
 } from "@/lib/system-parameters-shared";
 
 interface SystemParametersClientProps {
@@ -89,6 +93,39 @@ export function SystemParametersClient({
           enableInventoryManagement: form.enableInventoryManagement,
           aiModel: form.aiModel,
           mlAutoSyncStock: form.mlAutoSyncStock,
+          taxBaseMode: form.taxBaseMode,
+          freeShippingMandatoryThreshold: Number.isFinite(
+            Number(form.freeShippingMandatoryThreshold)
+          )
+            ? Number(form.freeShippingMandatoryThreshold)
+            : 79,
+          freeShippingMinCost: Number.isFinite(Number(form.freeShippingMinCost))
+            ? Number(form.freeShippingMinCost)
+            : 12.95,
+          defaultPackagingCost: Number.isFinite(
+            Number(form.defaultPackagingCost)
+          )
+            ? Number(form.defaultPackagingCost)
+            : 0,
+          blockNegativeMargin: form.blockNegativeMargin,
+          allowNegativeStock: form.allowNegativeStock,
+          defaultMinStock: Number.isFinite(Number(form.defaultMinStock))
+            ? Math.max(0, Math.floor(Number(form.defaultMinStock)))
+            : 0,
+          defaultSafetyBuffer: Number.isFinite(Number(form.defaultSafetyBuffer))
+            ? Math.max(0, Math.floor(Number(form.defaultSafetyBuffer)))
+            : 0,
+          autoUpdateCostWithCmp: form.autoUpdateCostWithCmp,
+          mlMaxPriceDropPercent: Number.isFinite(
+            Number(form.mlMaxPriceDropPercent)
+          )
+            ? Number(form.mlMaxPriceDropPercent)
+            : 0,
+          enableAiCopilot: form.enableAiCopilot,
+          enableMarketplaceIntegrations: form.enableMarketplaceIntegrations,
+          auditRetentionDays: Number(form.auditRetentionDays) || 180,
+          sessionExpirationDays: Number(form.sessionExpirationDays) || 7,
+          forceDefaultPasswordChange: form.forceDefaultPasswordChange,
         }),
       });
 
@@ -302,6 +339,64 @@ export function SystemParametersClient({
                 ))}
               </div>
             </div>
+
+            <div>
+              <label
+                htmlFor="freeShippingMandatoryThreshold"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Limiar de Frete Grátis Obrigatório (R$)
+              </label>
+              <input
+                id="freeShippingMandatoryThreshold"
+                type="number"
+                step="0.01"
+                min={0}
+                max={100000}
+                disabled={!canEdit}
+                value={form.freeShippingMandatoryThreshold}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    freeShippingMandatoryThreshold: Number(e.target.value) || 0,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Padrão atual: R$ 79,00. Produtos a partir deste valor exigem
+                frete grátis nas regras do canal.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="freeShippingMinCost"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Tarifa Mínima de Frete Grátis Opcional (R$)
+              </label>
+              <input
+                id="freeShippingMinCost"
+                type="number"
+                step="0.01"
+                min={0}
+                max={10000}
+                disabled={!canEdit}
+                value={form.freeShippingMinCost}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    freeShippingMinCost: Number(e.target.value) || 0,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Padrão atual: R$ 12,95. Piso mínimo aplicado quando o frete
+                grátis opcional está ativado abaixo do limiar.
+              </p>
+            </div>
           </div>
         </section>
 
@@ -497,6 +592,99 @@ export function SystemParametersClient({
               </p>
             </div>
           </div>
+
+          <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-3">
+            <div>
+              <label
+                htmlFor="taxBaseMode"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Base de Cálculo do Imposto
+              </label>
+              <select
+                id="taxBaseMode"
+                disabled={!canEdit}
+                value={form.taxBaseMode}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    taxBaseMode: e.target.value as TaxBaseMode,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              >
+                {TAX_BASE_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-slate-500">
+                {
+                  TAX_BASE_MODE_OPTIONS.find(
+                    (o) => o.value === form.taxBaseMode
+                  )?.description
+                }
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="defaultPackagingCost"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Custo Operacional / Embalagem Padrão (R$)
+              </label>
+              <input
+                id="defaultPackagingCost"
+                type="number"
+                step="0.01"
+                min={0}
+                max={10000}
+                disabled={!canEdit}
+                value={form.defaultPackagingCost}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    defaultPackagingCost: Number(e.target.value) || 0,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Quando maior que zero, pré-ativa &ldquo;Outros acréscimos&rdquo;
+                na Calculadora com este valor unitário (caixa, fita, etiqueta).
+              </p>
+            </div>
+
+            <label
+              htmlFor="blockNegativeMargin"
+              className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition hover:bg-slate-100/70"
+            >
+              <input
+                id="blockNegativeMargin"
+                type="checkbox"
+                disabled={!canEdit}
+                checked={form.blockNegativeMargin}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    blockNegativeMargin: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <div>
+                <span className="block text-xs font-semibold text-slate-900">
+                  Travar margem negativa ou abaixo do mínimo
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-600">
+                  Impede salvar tabelas na Calculadora caso algum item esteja
+                  com lucro líquido negativo ou margem inferior ao mínimo do SKU.
+                </span>
+              </div>
+            </label>
+          </div>
         </section>
 
         {/* Card 3: Alertas, Relatórios & Paginação */}
@@ -606,7 +794,7 @@ export function SystemParametersClient({
           </div>
         </section>
 
-        {/* Seção 4: Módulos Operacionais, Estoque, IA e Integrações */}
+        {/* Seção 4: Módulos Operacionais, Estoque, IA e Mercado Livre */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
@@ -614,16 +802,16 @@ export function SystemParametersClient({
             </div>
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Módulos Operacionais, Estoque e IA
+                Módulos Operacionais, Estoque, IA e Mercado Livre
               </h2>
               <p className="text-xs text-slate-500">
-                Habilite a gestão de estoque nativa e configure o modelo de IA e
-                a sincronização com o Mercado Livre.
+                Ative ou oculte módulos do menu e configure comportamentos de
+                estoque, modelo de IA e trava de preços no Mercado Livre.
               </p>
             </div>
           </div>
 
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             <label
               htmlFor="enableInventoryManagement"
               className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition hover:bg-slate-100/70"
@@ -646,13 +834,190 @@ export function SystemParametersClient({
                   Usar Gestão de Estoque
                 </span>
                 <span className="mt-0.5 block text-xs leading-relaxed text-slate-600">
-                  Ativa o módulo de Estoque (depósitos, saldos, explosão de
-                  kits e alertas de ruptura). Desative caso utilize um ERP
-                  externo para controlar estoque.
+                  Ativa depósitos, saldos, kits e Kardex. Desative se utilizar
+                  um ERP externo.
                 </span>
               </div>
             </label>
 
+            <label
+              htmlFor="enableAiCopilot"
+              className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition hover:bg-slate-100/70"
+            >
+              <input
+                id="enableAiCopilot"
+                type="checkbox"
+                disabled={!canEdit}
+                checked={form.enableAiCopilot}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    enableAiCopilot: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <div>
+                <span className="block text-sm font-semibold text-slate-900">
+                  Ativar Copiloto de IA
+                </span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-slate-600">
+                  Exibe o Copiloto IA e diagnósticos automáticos na barra lateral
+                  e API.
+                </span>
+              </div>
+            </label>
+
+            <label
+              htmlFor="enableMarketplaceIntegrations"
+              className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition hover:bg-slate-100/70"
+            >
+              <input
+                id="enableMarketplaceIntegrations"
+                type="checkbox"
+                disabled={!canEdit}
+                checked={form.enableMarketplaceIntegrations}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    enableMarketplaceIntegrations: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <div>
+                <span className="block text-sm font-semibold text-slate-900">
+                  Ativar Integração Mercado Livre
+                </span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-slate-600">
+                  Habilita o menu de Integrações, OAuth e publicação direta de
+                  preços/saldos.
+                </span>
+              </div>
+            </label>
+          </div>
+
+          <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label
+              htmlFor="allowNegativeStock"
+              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+            >
+              <input
+                id="allowNegativeStock"
+                type="checkbox"
+                disabled={!canEdit || !form.enableInventoryManagement}
+                checked={
+                  form.enableInventoryManagement
+                    ? form.allowNegativeStock
+                    : false
+                }
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    allowNegativeStock: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 disabled:opacity-50"
+              />
+              <div>
+                <span className="block text-xs font-semibold text-slate-900">
+                  Permitir saldo negativo
+                </span>
+                <span className="mt-0.5 block text-[11px] text-slate-600">
+                  Permite registrar saídas antes da entrada da NF de compra.
+                </span>
+              </div>
+            </label>
+
+            <label
+              htmlFor="autoUpdateCostWithCmp"
+              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+            >
+              <input
+                id="autoUpdateCostWithCmp"
+                type="checkbox"
+                disabled={!canEdit || !form.enableInventoryManagement}
+                checked={
+                  form.enableInventoryManagement
+                    ? form.autoUpdateCostWithCmp
+                    : false
+                }
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    autoUpdateCostWithCmp: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 disabled:opacity-50"
+              />
+              <div>
+                <span className="block text-xs font-semibold text-slate-900">
+                  Atualizar Custo Base pelo CMP
+                </span>
+                <span className="mt-0.5 block text-[11px] text-slate-600">
+                  Atualiza o custo do produto nas entradas de compra e planilhas.
+                </span>
+              </div>
+            </label>
+
+            <div>
+              <label
+                htmlFor="defaultMinStock"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Estoque Mínimo Padrão
+              </label>
+              <input
+                id="defaultMinStock"
+                type="number"
+                min={0}
+                max={1000000}
+                step={1}
+                disabled={!canEdit || !form.enableInventoryManagement}
+                value={form.defaultMinStock}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    defaultMinStock: Number(e.target.value) || 0,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Aplicado a saldos novos sem mínimo definido.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="defaultSafetyBuffer"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Buffer de Segurança Padrão
+              </label>
+              <input
+                id="defaultSafetyBuffer"
+                type="number"
+                min={0}
+                max={1000000}
+                step={1}
+                disabled={!canEdit || !form.enableInventoryManagement}
+                value={form.defaultSafetyBuffer}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    defaultSafetyBuffer: Number(e.target.value) || 0,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Unidades reservadas antes de enviar saldo aos canais.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-2">
             <label
               htmlFor="mlAutoSyncStock"
               className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition hover:bg-slate-100/70"
@@ -660,9 +1025,16 @@ export function SystemParametersClient({
               <input
                 id="mlAutoSyncStock"
                 type="checkbox"
-                disabled={!canEdit || !form.enableInventoryManagement}
+                disabled={
+                  !canEdit ||
+                  !form.enableInventoryManagement ||
+                  !form.enableMarketplaceIntegrations
+                }
                 checked={
-                  form.enableInventoryManagement ? form.mlAutoSyncStock : false
+                  form.enableInventoryManagement &&
+                  form.enableMarketplaceIntegrations
+                    ? form.mlAutoSyncStock
+                    : false
                 }
                 onChange={(e) =>
                   setForm((prev) => ({
@@ -683,17 +1055,49 @@ export function SystemParametersClient({
               </div>
             </label>
 
+            <div>
+              <label
+                htmlFor="mlMaxPriceDropPercent"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+              >
+                <Link2 className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                <span>
+                  Trava de Queda Máxima de Preço no ML (%, 0 = desativado)
+                </span>
+              </label>
+              <input
+                id="mlMaxPriceDropPercent"
+                type="number"
+                step="0.5"
+                min={0}
+                max={100}
+                disabled={!canEdit || !form.enableMarketplaceIntegrations}
+                value={form.mlMaxPriceDropPercent}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    mlMaxPriceDropPercent: Number(e.target.value) || 0,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Ex.: 30% bloqueia envios em que o novo preço seja mais de 30%
+                menor que o anúncio atual.
+              </p>
+            </div>
+
             <div className="md:col-span-2">
               <label
                 htmlFor="aiModel"
                 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700"
               >
                 <Bot className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
-                <span>Modelo de IA Padrão (Vercel AI Gateway)</span>
+                <span>Modelo de IA Padrão (Copiloto & Diagnósticos)</span>
               </label>
               <select
                 id="aiModel"
-                disabled={!canEdit}
+                disabled={!canEdit || !form.enableAiCopilot}
                 value={form.aiModel}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, aiModel: e.target.value }))
@@ -707,6 +1111,112 @@ export function SystemParametersClient({
                 ))}
               </select>
             </div>
+          </div>
+        </section>
+
+        {/* Seção 5: Segurança & Manutenção */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Segurança & Manutenção
+              </h2>
+              <p className="text-xs text-slate-500">
+                Controle expiração de sessões, retenção de logs de auditoria e
+                política de senha padrão no primeiro acesso.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            <div>
+              <label
+                htmlFor="auditRetentionDays"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Retenção de Logs de Auditoria (dias)
+              </label>
+              <input
+                id="auditRetentionDays"
+                type="number"
+                min={30}
+                max={3650}
+                step={1}
+                disabled={!canEdit}
+                value={form.auditRetentionDays}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    auditRetentionDays: Number(e.target.value) || 180,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Padrão: 180 dias (mín. 30, máx. 3650). Usado na rotina de
+                limpeza diária/manual.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="sessionExpirationDays"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Duração da Sessão (dias)
+              </label>
+              <input
+                id="sessionExpirationDays"
+                type="number"
+                min={1}
+                max={90}
+                step={1}
+                disabled={!canEdit}
+                value={form.sessionExpirationDays}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    sessionExpirationDays: Number(e.target.value) || 7,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Padrão: 7 dias (1 a 90 dias). Válido para os próximos logins
+                realizados.
+              </p>
+            </div>
+
+            <label
+              htmlFor="forceDefaultPasswordChange"
+              className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition hover:bg-slate-100/70"
+            >
+              <input
+                id="forceDefaultPasswordChange"
+                type="checkbox"
+                disabled={!canEdit}
+                checked={form.forceDefaultPasswordChange}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    forceDefaultPasswordChange: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <div>
+                <span className="block text-xs font-semibold text-slate-900">
+                  Obrigar troca da senha padrão
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-600">
+                  Bloqueia o acesso aos demais módulos até que usuários com
+                  senha padrão definam uma senha pessoal.
+                </span>
+              </div>
+            </label>
           </div>
         </section>
 

@@ -58,6 +58,7 @@ export default async function EstoquePage() {
       initialSummaries={snapshot.summaries}
       canManage={hasPermission(user.permissions, "inventory:manage")}
       canImport={hasPermission(user.permissions, "inventory:import")}
+      autoUpdateCostWithCmp={systemParameters.autoUpdateCostWithCmp}
     />
   );
 }

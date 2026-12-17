@@ -13,8 +13,10 @@ import type {
   ProductDTO,
   ShippingTableDTO,
 } from "./serializers";
+import type { FreeShippingOverrides } from "./shipping";
 import type {
   PriceRoundingMode,
+  TaxBaseMode,
   VolumetricConfig,
 } from "./system-parameters-shared";
 
@@ -69,7 +71,9 @@ export function evaluatePricingTableStaleness(
   table: PricingTableDTO,
   productsById: Map<number, ProductDTO>,
   platformsWithShipping?: Map<number, PlatformWithShippingDTO>,
-  volumetricConfig?: VolumetricConfig
+  volumetricConfig?: VolumetricConfig,
+  taxBaseMode?: TaxBaseMode,
+  freeShippingOverrides?: FreeShippingOverrides
 ): PricingTableStalenessDTO {
   const { shippingTableById, ownerPlatformByTableId, feeTableById } =
     buildPlatformLookups(platformsWithShipping);
@@ -137,6 +141,7 @@ export function evaluatePricingTableStaleness(
       offerOptionalFreeShipping: item.offerOptionalFreeShipping,
       fallbackFreight: table.defaultFreight,
       volumetricConfig,
+      freeShippingOverrides,
     });
 
     const additionsRaw = table.enableOtherAdditions
@@ -154,6 +159,7 @@ export function evaluatePricingTableStaleness(
       feeTable,
       freight,
       taxRateOnCost: table.taxRateOnCost,
+      taxBaseMode,
       otherAdditions: additionsRaw,
       otherAdditionsType: otherAdditionsMode,
       otherDiscounts: discountsRaw,
@@ -182,6 +188,8 @@ export function recalculatePricingTableItems(params: {
   platformsWithShipping?: Map<number, PlatformWithShippingDTO>;
   volumetricConfig?: VolumetricConfig;
   roundingMode?: PriceRoundingMode;
+  taxBaseMode?: TaxBaseMode;
+  freeShippingOverrides?: FreeShippingOverrides;
 }): RecalculatedPricingItemResult[] {
   const {
     table,
@@ -189,6 +197,8 @@ export function recalculatePricingTableItems(params: {
     platformsWithShipping,
     volumetricConfig,
     roundingMode,
+    taxBaseMode,
+    freeShippingOverrides,
   } = params;
   const { shippingTableById, ownerPlatformByTableId, feeTableById } =
     buildPlatformLookups(platformsWithShipping);
@@ -225,6 +235,7 @@ export function recalculatePricingTableItems(params: {
       fixedFee: table.fixedFee,
       feeTable,
       taxRateOnCost: table.taxRateOnCost,
+      taxBaseMode,
       otherAdditions: additionsRaw,
       otherAdditionsType: otherAdditionsMode,
       otherDiscounts: discountsRaw,
@@ -243,6 +254,7 @@ export function recalculatePricingTableItems(params: {
           offerOptionalFreeShipping: item.offerOptionalFreeShipping,
           fallbackFreight: table.defaultFreight,
           volumetricConfig,
+          freeShippingOverrides,
         }),
     });
 

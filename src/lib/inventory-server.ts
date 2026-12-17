@@ -143,6 +143,9 @@ export async function applySingleProductMovementTx(
     reservedDelta?: number;
     unitCost?: number | null;
     updateProductCostPrice?: boolean;
+    allowNegativeStock?: boolean;
+    defaultMinStock?: number;
+    defaultSafetyBuffer?: number;
     reference?: string | null;
     notes?: string | null;
     userId?: string | null;
@@ -168,7 +171,7 @@ export async function applySingleProductMovementTx(
   const nextOnHand = prevOnHand + params.onHandDelta;
   const nextReserved = Math.max(0, prevReserved + (params.reservedDelta ?? 0));
 
-  if (nextOnHand < 0) {
+  if (nextOnHand < 0 && !params.allowNegativeStock) {
     throw new Error(
       `Saldo insuficiente no depósito selecionado (atual: ${prevOnHand}, variação: ${params.onHandDelta}).`
     );
@@ -206,6 +209,8 @@ export async function applySingleProductMovementTx(
       warehouseId: params.warehouseId,
       quantityOnHand: nextOnHand,
       quantityReserved: nextReserved,
+      minStock: params.defaultMinStock ?? 0,
+      safetyBuffer: params.defaultSafetyBuffer ?? 0,
       averageCost: nextAvgCost,
     },
   });
@@ -270,6 +275,9 @@ export async function applyStockMovementTx(
     quantity: number;
     unitCost?: number | null;
     updateProductCostPrice?: boolean;
+    allowNegativeStock?: boolean;
+    defaultMinStock?: number;
+    defaultSafetyBuffer?: number;
     reference?: string | null;
     notes?: string | null;
     userId?: string | null;
@@ -278,6 +286,12 @@ export async function applyStockMovementTx(
 ) {
   const { product, warehouseId, destinationWarehouseId, type, quantity } =
     params;
+
+  const commonStockOpts = {
+    allowNegativeStock: params.allowNegativeStock,
+    defaultMinStock: params.defaultMinStock,
+    defaultSafetyBuffer: params.defaultSafetyBuffer,
+  };
 
   if (product.isKit && type !== "SALE_OUT") {
     throw new Error(
@@ -293,6 +307,7 @@ export async function applyStockMovementTx(
     const createdMovements = [];
     for (const step of plan) {
       const res = await applySingleProductMovementTx(tx, {
+        ...commonStockOpts,
         productId: step.componentProductId,
         warehouseId,
         movementType: "KIT_DEDUCTION",
@@ -314,6 +329,7 @@ export async function applyStockMovementTx(
       throw new Error("Depósito de destino obrigatório para transferência.");
     }
     const outRes = await applySingleProductMovementTx(tx, {
+      ...commonStockOpts,
       productId: product.id,
       warehouseId,
       movementType: "TRANSFER_OUT",
@@ -324,6 +340,7 @@ export async function applyStockMovementTx(
       userName: params.userName,
     });
     const inRes = await applySingleProductMovementTx(tx, {
+      ...commonStockOpts,
       productId: product.id,
       warehouseId: destinationWarehouseId,
       movementType: "TRANSFER_IN",
@@ -338,6 +355,7 @@ export async function applyStockMovementTx(
 
   if (type === "PURCHASE_IN") {
     const res = await applySingleProductMovementTx(tx, {
+      ...commonStockOpts,
       productId: product.id,
       warehouseId,
       movementType: "PURCHASE_IN",
@@ -354,6 +372,7 @@ export async function applyStockMovementTx(
 
   if (type === "SALE_OUT") {
     const res = await applySingleProductMovementTx(tx, {
+      ...commonStockOpts,
       productId: product.id,
       warehouseId,
       movementType: "SALE_OUT",
@@ -368,6 +387,7 @@ export async function applyStockMovementTx(
 
   if (type === "ADJUSTMENT") {
     const res = await applySingleProductMovementTx(tx, {
+      ...commonStockOpts,
       productId: product.id,
       warehouseId,
       movementType: "ADJUSTMENT",
@@ -382,6 +402,7 @@ export async function applyStockMovementTx(
 
   if (type === "RESERVE") {
     const res = await applySingleProductMovementTx(tx, {
+      ...commonStockOpts,
       productId: product.id,
       warehouseId,
       movementType: "RESERVE",
@@ -397,6 +418,7 @@ export async function applyStockMovementTx(
 
   // RELEASE
   const res = await applySingleProductMovementTx(tx, {
+    ...commonStockOpts,
     productId: product.id,
     warehouseId,
     movementType: "RELEASE",

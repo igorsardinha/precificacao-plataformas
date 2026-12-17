@@ -114,6 +114,10 @@ export async function POST(request: Request, context: RouteContext) {
       useVolumetricWeight: sysParams.useVolumetricWeight,
       volumetricDivisor: sysParams.volumetricDivisor,
     };
+    const freeShippingOverrides = {
+      mandatoryThreshold: sysParams.freeShippingMandatoryThreshold,
+      minCost: sysParams.freeShippingMinCost,
+    };
 
     const platformsMap = new Map<number, PlatformWithShippingDTO>();
     for (const p of platformsRaw) {
@@ -130,6 +134,8 @@ export async function POST(request: Request, context: RouteContext) {
       platformsWithShipping: platformsMap,
       volumetricConfig,
       roundingMode: sysParams.priceRoundingMode,
+      taxBaseMode: sysParams.taxBaseMode,
+      freeShippingOverrides,
     });
 
     const updatedPriceCount = recalculatedItems.filter(
@@ -208,7 +214,9 @@ export async function POST(request: Request, context: RouteContext) {
       updatedTable,
       productsMap,
       platformsMap,
-      volumetricConfig
+      volumetricConfig,
+      sysParams.taxBaseMode,
+      freeShippingOverrides
     );
 
     await recordAuditLog({

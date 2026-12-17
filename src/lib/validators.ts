@@ -938,6 +938,53 @@ export const systemParametersSchema = z.object({
     .max(120)
     .default("google/gemini-2.5-flash"),
   mlAutoSyncStock: z.boolean().default(false),
+  taxBaseMode: z.enum(["cost", "sale"]).default("cost"),
+  freeShippingMandatoryThreshold: nonNegativeNumber(
+    "Limiar de frete grátis obrigatório (R$)"
+  )
+    .max(100000, "Limiar de frete grátis máximo é R$ 100.000,00.")
+    .default(79),
+  freeShippingMinCost: nonNegativeNumber("Tarifa mínima de frete grátis (R$)")
+    .max(10000, "Tarifa mínima de frete grátis máxima é R$ 10.000,00.")
+    .default(12.95),
+  defaultPackagingCost: nonNegativeNumber("Custo padrão de embalagem (R$)")
+    .max(10000, "Custo de embalagem máximo é R$ 10.000,00.")
+    .default(0),
+  blockNegativeMargin: z.boolean().default(false),
+  allowNegativeStock: z.boolean().default(false),
+  defaultMinStock: z.coerce
+    .number({ error: "Estoque mínimo padrão inválido." })
+    .int("Estoque mínimo padrão deve ser inteiro.")
+    .min(0, "Estoque mínimo padrão não pode ser negativo.")
+    .max(1000000, "Estoque mínimo padrão máximo é 1.000.000.")
+    .default(0),
+  defaultSafetyBuffer: z.coerce
+    .number({ error: "Buffer padrão inválido." })
+    .int("Buffer padrão deve ser inteiro.")
+    .min(0, "Buffer padrão não pode ser negativo.")
+    .max(1000000, "Buffer padrão máximo é 1.000.000.")
+    .default(0),
+  autoUpdateCostWithCmp: z.boolean().default(false),
+  mlMaxPriceDropPercent: nonNegativeNumber(
+    "Trava máxima de queda de preço (%)"
+  )
+    .max(100, "Trava máxima de queda de preço não pode ultrapassar 100%.")
+    .default(0),
+  enableAiCopilot: z.boolean().default(true),
+  enableMarketplaceIntegrations: z.boolean().default(true),
+  auditRetentionDays: z.coerce
+    .number({ error: "Retenção de auditoria inválida." })
+    .int("Retenção de auditoria deve ser um número inteiro de dias.")
+    .min(30, "Retenção mínima de auditoria é 30 dias.")
+    .max(3650, "Retenção máxima de auditoria é 3650 dias.")
+    .default(180),
+  sessionExpirationDays: z.coerce
+    .number({ error: "Expiração de sessão inválida." })
+    .int("Expiração de sessão deve ser um número inteiro de dias.")
+    .min(1, "Expiração mínima da sessão é 1 dia.")
+    .max(90, "Expiração máxima da sessão é 90 dias.")
+    .default(7),
+  forceDefaultPasswordChange: z.boolean().default(false),
 });
 
 export const warehouseCreateSchema = z.object({

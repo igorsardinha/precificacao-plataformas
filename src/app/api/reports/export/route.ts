@@ -206,9 +206,14 @@ export async function POST(request: Request) {
         filters.lowMarginThreshold ?? sysParams.lowMarginThreshold,
       expiringDaysWindow: sysParams.negotiationExpiryWarningDays,
       defaultTaxRateOnCost: sysParams.defaultTaxRateOnCost,
+      taxBaseMode: sysParams.taxBaseMode,
       volumetricConfig: {
         useVolumetricWeight: sysParams.useVolumetricWeight,
         volumetricDivisor: sysParams.volumetricDivisor,
+      },
+      freeShippingOverrides: {
+        mandatoryThreshold: sysParams.freeShippingMandatoryThreshold,
+        minCost: sysParams.freeShippingMinCost,
       },
     });
 

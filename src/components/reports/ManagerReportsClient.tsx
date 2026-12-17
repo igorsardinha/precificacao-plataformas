@@ -249,9 +249,14 @@ export function ManagerReportsClient({
         lowMarginThreshold,
         expiringDaysWindow: systemParameters.negotiationExpiryWarningDays,
         defaultTaxRateOnCost: systemParameters.defaultTaxRateOnCost,
+        taxBaseMode: systemParameters.taxBaseMode,
         volumetricConfig: {
           useVolumetricWeight: systemParameters.useVolumetricWeight,
           volumetricDivisor: systemParameters.volumetricDivisor,
+        },
+        freeShippingOverrides: {
+          mandatoryThreshold: systemParameters.freeShippingMandatoryThreshold,
+          minCost: systemParameters.freeShippingMinCost,
         },
         now: referenceNow,
       }),
@@ -264,8 +269,11 @@ export function ManagerReportsClient({
       lowMarginThreshold,
       systemParameters.negotiationExpiryWarningDays,
       systemParameters.defaultTaxRateOnCost,
+      systemParameters.taxBaseMode,
       systemParameters.useVolumetricWeight,
       systemParameters.volumetricDivisor,
+      systemParameters.freeShippingMandatoryThreshold,
+      systemParameters.freeShippingMinCost,
       referenceNow,
     ]
   );

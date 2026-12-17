@@ -9,6 +9,7 @@ import {
   clearLoginAttempts,
   registerFailedLoginAttempt,
 } from "@/lib/rate-limit";
+import { getSystemParameters } from "@/lib/system-parameters";
 import { loginSchema } from "@/lib/validators";
 
 function formatRetryWaitMessage(retryAfterSeconds: number): string {
@@ -108,8 +109,9 @@ export async function POST(request: Request) {
       );
     }
 
+    const sysParams = await getSystemParameters();
     await clearLoginAttempts(email);
-    await createSession(user.id);
+    await createSession(user.id, sysParams.sessionExpirationDays);
 
     await recordAuditLog({
       userId: user.id,

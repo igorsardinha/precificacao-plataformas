@@ -1,4 +1,6 @@
+import { Link2, SlidersHorizontal } from "lucide-react";
 import { headers } from "next/headers";
+import Link from "next/link";
 import { MercadoLivreClient } from "@/components/integrations/MercadoLivreClient";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { getCurrentUser } from "@/lib/auth";
@@ -32,6 +34,32 @@ export default async function MercadoLivreIntegrationPage({
   const config = getMlConfig(inferredOrigin);
 
   const sysParams = await getSystemParameters();
+  if (!sysParams.enableMarketplaceIntegrations) {
+    return (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+          <Link2 className="h-6 w-6" aria-hidden="true" />
+        </div>
+        <h1 className="mt-3 text-lg font-bold text-slate-900">
+          Integrações com Marketplaces desativadas
+        </h1>
+        <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
+          O parâmetro global &ldquo;Ativar Integração Mercado Livre /
+          Marketplaces&rdquo; está desativado nas configurações do sistema.
+        </p>
+        {hasPermission(user.permissions, "parameters:view") ? (
+          <Link
+            href="/parametros"
+            className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            <span>Ativar em Parâmetros</span>
+          </Link>
+        ) : null}
+      </div>
+    );
+  }
+
   const paramsQuery = await searchParams;
 
   const [connection, mlPlatform, productsRaw, inventorySnapshot] =

@@ -272,9 +272,14 @@ export default async function DashboardPage() {
         lowMarginThreshold: systemParameters.lowMarginThreshold,
         expiringDaysWindow: systemParameters.negotiationExpiryWarningDays,
         defaultTaxRateOnCost: systemParameters.defaultTaxRateOnCost,
+        taxBaseMode: systemParameters.taxBaseMode,
         volumetricConfig: {
           useVolumetricWeight: systemParameters.useVolumetricWeight,
           volumetricDivisor: systemParameters.volumetricDivisor,
+        },
+        freeShippingOverrides: {
+          mandatoryThreshold: systemParameters.freeShippingMandatoryThreshold,
+          minCost: systemParameters.freeShippingMinCost,
         },
       })
     : null;

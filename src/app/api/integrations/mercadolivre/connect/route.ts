@@ -4,12 +4,20 @@ import { requireApiPermission } from "@/lib/auth";
 import { isSessionCookieSecure } from "@/lib/cookie-config";
 import { getMlConfig, ML_OAUTH_COOKIE_NAME } from "@/lib/mercadolivre-api";
 import { buildMlAuthUrl, generatePkcePair } from "@/lib/mercadolivre-utils";
+import { getSystemParameters } from "@/lib/system-parameters";
 
 export async function GET(request: Request) {
   const auth = await requireApiPermission("integrations:manage");
   if (auth.response) return auth.response;
 
   const requestUrl = new URL(request.url);
+  const sysParams = await getSystemParameters();
+  if (!sysParams.enableMarketplaceIntegrations) {
+    return NextResponse.redirect(
+      new URL("/integracoes/mercadolivre", requestUrl.origin)
+    );
+  }
+
   const config = getMlConfig(requestUrl.origin);
   if (!config.configured) {
     return NextResponse.redirect(

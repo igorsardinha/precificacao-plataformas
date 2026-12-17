@@ -42,6 +42,7 @@ interface InventoryClientProps {
   initialSummaries: ProductStockSummaryDTO[];
   canManage: boolean;
   canImport?: boolean;
+  autoUpdateCostWithCmp?: boolean;
 }
 
 type InventoryTab = "saldos" | "kardex" | "depositos";
@@ -141,6 +142,7 @@ export function InventoryClient({
   initialSummaries,
   canManage,
   canImport = false,
+  autoUpdateCostWithCmp = false,
 }: InventoryClientProps) {
   const [warehouses, setWarehouses] =
     useState<WarehouseDTO[]>(initialWarehouses);
@@ -343,7 +345,7 @@ export function InventoryClient({
         ? String(product.effectiveCostPrice)
         : ""
     );
-    setMoveUpdateCost(false);
+    setMoveUpdateCost(autoUpdateCostWithCmp);
     setMoveReference("");
     setMoveNotes("");
     setMoveError(null);
