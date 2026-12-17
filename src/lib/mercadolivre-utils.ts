@@ -18,7 +18,7 @@ export function buildMlAuthUrl(params: {
   state: string;
   codeChallenge: string;
 }): string {
-  const url = new URL("https://auth.mercadolibre.com.br/authorization");
+  const url = new URL("https://auth.mercadolivre.com.br/authorization");
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", params.clientId);
   url.searchParams.set("redirect_uri", params.redirectUri);

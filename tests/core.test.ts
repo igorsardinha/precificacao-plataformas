@@ -3321,7 +3321,7 @@ describe("Gestão de Estoque, Diagnóstico IA e Integração Mercado Livre", () 
       state: "xyz",
       codeChallenge: pkce.codeChallenge,
     });
-    assert.ok(authUrl.includes("auth.mercadolibre.com.br/authorization"));
+    assert.ok(authUrl.includes("auth.mercadolivre.com.br/authorization"));
     assert.ok(authUrl.includes("code_challenge_method=S256"));
 
     const catalog = [
