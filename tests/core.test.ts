@@ -86,6 +86,10 @@ import {
   computeKitAvailableStock,
   computeWeightedAverageCost,
 } from "../src/lib/inventory";
+import {
+  detectAiProvider,
+  extractGoogleModelName,
+} from "../src/lib/ai-config";
 import { buildDeterministicDiagnostics } from "../src/lib/ai-diagnostics";
 import { decryptSecret, encryptSecret } from "../src/lib/crypto-tokens";
 import {
@@ -3338,5 +3342,31 @@ describe("Gestão de Estoque, Diagnóstico IA e Integração Mercado Livre", () 
       matchListingToProduct({ sellerSku: "INEXISTENTE", gtin: null }, catalog),
       null
     );
+  });
+
+  it("prioriza chave gratuita do Google Gemini sobre VERCEL_OIDC_TOKEN e extrai modelo", () => {
+    const googleDirect = detectAiProvider({
+      GOOGLE_GENERATIVE_AI_API_KEY: "AIza-fake-key",
+      VERCEL_OIDC_TOKEN: "oidc-auto-token",
+    });
+    assert.equal(googleDirect.configured, true);
+    assert.equal(googleDirect.provider, "google_direct");
+
+    const geminiAlias = detectAiProvider({
+      GEMINI_API_KEY: "AIza-alias-key",
+    });
+    assert.equal(geminiAlias.provider, "google_direct");
+
+    const gatewayOnly = detectAiProvider({
+      VERCEL_OIDC_TOKEN: "oidc-auto-token",
+    });
+    assert.equal(gatewayOnly.provider, "ai_gateway");
+
+    const unconfigured = detectAiProvider({});
+    assert.equal(unconfigured.configured, false);
+    assert.equal(unconfigured.provider, "none");
+
+    assert.equal(extractGoogleModelName("google/gemini-3-flash"), "gemini-3-flash");
+    assert.equal(extractGoogleModelName("openai/gpt-5.4"), "gemini-2.5-flash");
   });
 });

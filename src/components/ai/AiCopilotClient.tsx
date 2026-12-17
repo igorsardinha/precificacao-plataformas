@@ -23,6 +23,7 @@ import type {
 
 interface AiCopilotClientProps {
   aiConfigured: boolean;
+  providerLabel: string;
   aiModel: string;
   enableInventoryManagement: boolean;
   initialDiagnostics: DeterministicDiagnosticsResult;
@@ -68,6 +69,7 @@ function severityStyles(severity: AiDiagnosticFinding["severity"]) {
 
 export function AiCopilotClient({
   aiConfigured,
+  providerLabel,
   aiModel,
   enableInventoryManagement,
   initialDiagnostics,
@@ -154,7 +156,7 @@ export function AiCopilotClient({
                 : "bg-amber-100 text-amber-900"
             }`}
           >
-            {aiConfigured ? "AI Gateway ativo" : "Modo Diagnóstico local"}
+            {providerLabel}
           </span>
         </div>
       </div>
@@ -195,15 +197,21 @@ export function AiCopilotClient({
           {!aiConfigured ? (
             <div className="border-b border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
               <p className="font-semibold">
-                AI Gateway ainda não autenticado neste ambiente
+                Provedor de IA ainda não configurado neste ambiente
               </p>
               <p className="mt-1 text-xs leading-relaxed text-amber-900">
-                Para habilitar o chat conversacional com LLM, adicione{" "}
+                Para habilitar o chat gratuito com o Google Gemini (sem cartão),
+                gere uma chave em{" "}
+                <span className="font-semibold">aistudio.google.com/apikey</span>{" "}
+                e adicione{" "}
+                <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">
+                  GOOGLE_GENERATIVE_AI_API_KEY
+                </code>{" "}
+                nas variáveis de ambiente da Vercel (ou use{" "}
                 <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">
                   AI_GATEWAY_API_KEY
-                </code>{" "}
-                nas variáveis de ambiente (ou ative Vercel AI Gateway OIDC no
-                projeto Vercel). Enquanto isso, a aba{" "}
+                </code>
+                ). Enquanto isso, a aba{" "}
                 <strong>Diagnóstico Inteligente</strong> já funciona 100% sobre
                 seus dados reais!
               </p>
@@ -310,7 +318,7 @@ export function AiCopilotClient({
                 placeholder={
                   aiConfigured
                     ? "Ex.: Simule SKU-001 na Shopee buscando 22% de margem líquida..."
-                    : "Configure AI_GATEWAY_API_KEY para ativar o chat..."
+                    : "Configure GOOGLE_GENERATIVE_AI_API_KEY ou AI_GATEWAY_API_KEY para ativar o chat..."
                 }
                 className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 disabled:bg-slate-100"
               />

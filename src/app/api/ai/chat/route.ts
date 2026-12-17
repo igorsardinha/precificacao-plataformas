@@ -9,7 +9,11 @@ import {
 } from "ai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isAiGatewayConfigured, resolveAiModelId } from "@/lib/ai-config";
+import {
+  detectAiProvider,
+  resolveAiModelId,
+  resolveLanguageModel,
+} from "@/lib/ai-config";
 import { loadAiOperationalContext } from "@/lib/ai-data-server";
 import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
@@ -23,12 +27,13 @@ export async function POST(request: Request) {
     const auth = await requireApiPermission("ai:use");
     if (auth.response) return auth.response;
 
-    if (!isAiGatewayConfigured()) {
+    const providerStatus = detectAiProvider();
+    if (!providerStatus.configured) {
       return NextResponse.json(
         {
           code: "AI_NOT_CONFIGURED",
           error:
-            "Chave de IA não configurada. Defina AI_GATEWAY_API_KEY (ou habilite Vercel AI Gateway OIDC no projeto) para conversar com o Copiloto.",
+            "Chave de IA não configurada. Defina GOOGLE_GENERATIVE_AI_API_KEY (gratuita no Google AI Studio) ou AI_GATEWAY_API_KEY para conversar com o Copiloto.",
         },
         { status: 503 }
       );
@@ -66,13 +71,13 @@ export async function POST(request: Request) {
       userEmail: auth.user.email,
       action: "CREATE",
       entity: "ai",
-      summary: `Consultou o Copiloto IA (${resolveAiModelId(sysParams.aiModel)}).`,
-      details: { messageCount: messages.length },
+      summary: `Consultou o Copiloto IA (${providerStatus.label} — ${resolveAiModelId(sysParams.aiModel)}).`,
+      details: { messageCount: messages.length, provider: providerStatus.provider },
       request,
     });
 
     const result = streamText({
-      model: resolveAiModelId(sysParams.aiModel),
+      model: resolveLanguageModel(sysParams.aiModel),
       system: systemPrompt,
       messages: await convertToModelMessages(messages),
       stopWhen: isStepCount(5),

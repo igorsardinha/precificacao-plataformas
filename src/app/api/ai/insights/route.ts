@@ -1,6 +1,10 @@
 import { generateText } from "ai";
 import { NextResponse } from "next/server";
-import { isAiGatewayConfigured, resolveAiModelId } from "@/lib/ai-config";
+import {
+  detectAiProvider,
+  resolveAiModelId,
+  resolveLanguageModel,
+} from "@/lib/ai-config";
 import { loadAiOperationalContext } from "@/lib/ai-data-server";
 import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
@@ -17,7 +21,9 @@ export async function POST(request: Request) {
     let mode: "ai" | "deterministic" = "deterministic";
     let executiveNarrative = diagnostics.summaryText;
 
-    if (isAiGatewayConfigured()) {
+    const providerStatus = detectAiProvider();
+
+    if (providerStatus.configured) {
       try {
         const promptData = {
           summary: report.summary,
@@ -32,7 +38,7 @@ export async function POST(request: Request) {
         };
 
         const llm = await generateText({
-          model: resolveAiModelId(sysParams.aiModel),
+          model: resolveLanguageModel(sysParams.aiModel),
           system:
             "Você é um consultor financeiro de e-commerce brasileiro. Resuma o diagnóstico em português (pt-BR) em até 4 tópicos curtos e acionáveis, sem inventar números além dos fornecidos.",
           prompt: `Dados atuais da operação:\n${JSON.stringify(promptData)}`,

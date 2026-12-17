@@ -1,6 +1,6 @@
 import { AiCopilotClient } from "@/components/ai/AiCopilotClient";
 import { AccessDenied } from "@/components/ui/AccessDenied";
-import { isAiGatewayConfigured, resolveAiModelId } from "@/lib/ai-config";
+import { detectAiProvider, resolveAiModelId } from "@/lib/ai-config";
 import { loadAiOperationalContext } from "@/lib/ai-data-server";
 import { getCurrentUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -19,10 +19,12 @@ export default async function CopilotoIaPage() {
   }
 
   const context = await loadAiOperationalContext();
+  const providerStatus = detectAiProvider();
 
   return (
     <AiCopilotClient
-      aiConfigured={isAiGatewayConfigured()}
+      aiConfigured={providerStatus.configured}
+      providerLabel={providerStatus.label}
       aiModel={resolveAiModelId(context.sysParams.aiModel)}
       enableInventoryManagement={context.sysParams.enableInventoryManagement}
       initialDiagnostics={context.diagnostics}
