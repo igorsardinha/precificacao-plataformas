@@ -15,6 +15,7 @@ export async function GET(request: Request) {
     const auth = await requireApiPermission([
       "inventory:view",
       "inventory:manage",
+      "inventory:import",
     ]);
     if (auth.response) return auth.response;
 

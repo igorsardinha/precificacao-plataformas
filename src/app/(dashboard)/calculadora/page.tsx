@@ -204,6 +204,7 @@ export default async function CalculadoraPage({
         "pricing_tables:edit",
       ])}
       canExport={hasPermission(user.permissions, "calculator:export")}
+      canViewFees={hasPermission(user.permissions, "fees:view")}
     />
   );
 }

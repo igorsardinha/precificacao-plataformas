@@ -33,6 +33,8 @@ export default async function PlataformasPage() {
       canCreate={hasPermission(user.permissions, "platforms:create")}
       canEdit={hasPermission(user.permissions, "platforms:edit")}
       canDelete={hasPermission(user.permissions, "platforms:delete")}
+      canViewShipping={hasPermission(user.permissions, "shipping:view")}
+      canViewFees={hasPermission(user.permissions, "fees:view")}
     />
   );
 }

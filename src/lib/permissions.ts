@@ -13,6 +13,7 @@ export type PermissionModule =
   | "Tipos de Precificação"
   | "Plataformas"
   | "Tabelas de Frete"
+  | "Tabelas de Taxas"
   | "Produtos"
   | "Estoque"
   | "Condições Comerciais"
@@ -138,6 +139,20 @@ export const PERMISSION_CATALOG = [
     module: "Tabelas de Frete",
     description:
       "Criar, editar, copiar entre plataformas e excluir tabelas e faixas de frete.",
+  },
+  {
+    code: "fees:view",
+    name: "Visualizar Tabelas de Taxas",
+    module: "Tabelas de Taxas",
+    description:
+      "Consultar tabelas e faixas de taxas variáveis por plataforma.",
+  },
+  {
+    code: "fees:manage",
+    name: "Gerenciar Tabelas de Taxas",
+    module: "Tabelas de Taxas",
+    description:
+      "Criar, importar modelos (Shopee/TikTok), editar e excluir tabelas e faixas de taxas.",
   },
   {
     code: "products:view",
@@ -292,6 +307,13 @@ export const PERMISSION_CATALOG = [
       "Registrar entradas, saídas, ajustes, transferências e gerenciar depósitos.",
   },
   {
+    code: "inventory:import",
+    name: "Importar Estoque via Planilha",
+    module: "Estoque",
+    description:
+      "Importar saldos e entradas de estoque em lote via planilha Excel/CSV.",
+  },
+  {
     code: "ai:use",
     name: "Usar Ferramentas de IA",
     module: "Inteligência Artificial",
@@ -311,6 +333,13 @@ export const PERMISSION_CATALOG = [
     module: "Integrações",
     description:
       "Conectar contas, sincronizar anúncios e publicar preços/estoques nos marketplaces.",
+  },
+  {
+    code: "integrations:publish",
+    name: "Publicar Preços/Estoque nos Marketplaces",
+    module: "Integrações",
+    description:
+      "Enviar atualizações de preço e saldo em lote diretamente para os anúncios conectados.",
   },
   {
     code: "audit:view",

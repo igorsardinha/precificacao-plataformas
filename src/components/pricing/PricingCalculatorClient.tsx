@@ -129,6 +129,7 @@ interface PricingCalculatorClientProps {
   systemParameters?: SystemParametersDTO;
   canSave: boolean;
   canExport?: boolean;
+  canViewFees?: boolean;
 }
 
 function parseDecimal(raw: string): number {
@@ -158,6 +159,7 @@ export function PricingCalculatorClient({
   systemParameters = DEFAULT_SYSTEM_PARAMETERS,
   canSave,
   canExport = true,
+  canViewFees = false,
 }: PricingCalculatorClientProps) {
   const defaultPlatform =
     platforms.find((p) => p.slug === "mercado-livre") ?? platforms[0] ?? null;
@@ -1920,7 +1922,7 @@ export function PricingCalculatorClient({
               >
                 Tabela de Taxas
               </label>
-              {activePlatform ? (
+              {activePlatform && canViewFees ? (
                 <Link
                   href={`/plataformas/${activePlatform.id}/taxas`}
                   title={`Configurar taxas variáveis de ${activePlatform.name}`}

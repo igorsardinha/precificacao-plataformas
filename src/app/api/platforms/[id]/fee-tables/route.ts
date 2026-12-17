@@ -17,7 +17,7 @@ function parsePositiveInt(raw: string): number | null {
 
 export async function GET(_request: Request, context: RouteContext) {
   try {
-    const auth = await requireApiPermission("platforms:view");
+    const auth = await requireApiPermission("fees:view");
     if (auth.response) return auth.response;
 
     const { id } = await context.params;
@@ -64,7 +64,7 @@ export async function GET(_request: Request, context: RouteContext) {
 
 export async function POST(request: Request, context: RouteContext) {
   try {
-    const auth = await requireApiPermission("platforms:edit");
+    const auth = await requireApiPermission("fees:manage");
     if (auth.response) return auth.response;
 
     const { id } = await context.params;

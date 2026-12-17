@@ -17,7 +17,7 @@ function parsePositiveInt(raw: string): number | null {
 
 export async function PATCH(request: Request, context: RouteContext) {
   try {
-    const auth = await requireApiPermission("platforms:edit");
+    const auth = await requireApiPermission("fees:manage");
     if (auth.response) return auth.response;
 
     const { id, tableId: rawTableId, ruleId: rawRuleId } = await context.params;
@@ -94,7 +94,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
 export async function DELETE(request: Request, context: RouteContext) {
   try {
-    const auth = await requireApiPermission("platforms:edit");
+    const auth = await requireApiPermission("fees:manage");
     if (auth.response) return auth.response;
 
     const { id, tableId: rawTableId, ruleId: rawRuleId } = await context.params;

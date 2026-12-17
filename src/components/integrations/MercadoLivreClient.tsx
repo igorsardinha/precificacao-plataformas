@@ -54,6 +54,7 @@ interface MercadoLivreClientProps {
   enableInventoryManagement: boolean;
   defaultIncludeStock: boolean;
   canManage: boolean;
+  canPublish?: boolean;
   initialBanner: { type: "success" | "error"; text: string } | null;
   initialConnection: MlConnectionSummary | null;
   initialListings: MlListingDTO[];
@@ -76,6 +77,7 @@ export function MercadoLivreClient({
   enableInventoryManagement,
   defaultIncludeStock,
   canManage,
+  canPublish = false,
   initialBanner,
   initialConnection,
   initialListings,
@@ -476,7 +478,7 @@ export function MercadoLivreClient({
               </select>
             </div>
 
-            {canManage ? (
+            {canPublish ? (
               <div className="flex flex-wrap items-center gap-3">
                 {enableInventoryManagement ? (
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
@@ -509,7 +511,7 @@ export function MercadoLivreClient({
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  {canManage ? (
+                  {canPublish ? (
                     <th className="w-10 px-4 py-3">
                       <input
                         type="checkbox"
@@ -542,7 +544,7 @@ export function MercadoLivreClient({
                   <tr>
                     <td
                       colSpan={
-                        canManage
+                        canPublish
                           ? enableInventoryManagement
                             ? 7
                             : 6
@@ -574,7 +576,7 @@ export function MercadoLivreClient({
 
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/70">
-                        {canManage ? (
+                        {canPublish ? (
                           <td className="px-4 py-3">
                             <input
                               type="checkbox"

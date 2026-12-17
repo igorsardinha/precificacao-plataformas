@@ -54,7 +54,7 @@ export const LATEST_RELEASE_ITEMS: readonly WhatsNewItem[] = [
     description:
       "Baixe o modelo .xlsx/.csv, pré-visualize alterações antes de confirmar e importe saldos (Inventário) ou entradas em lote (Compra com CMP) direto no Kardex.",
     href: "/estoque",
-    requiredPermission: "inventory:manage",
+    requiredPermission: "inventory:import",
   },
   {
     id: "ai-copilot",

@@ -14,7 +14,7 @@ export default async function PlataformaTaxasPage({ params }: PageProps) {
   const user = await getCurrentUser();
   if (!user) return null;
 
-  if (!hasPermission(user.permissions, "platforms:view")) {
+  if (!hasPermission(user.permissions, "fees:view")) {
     return (
       <AccessDenied
         title="Acesso restrito a Taxas Variáveis"
@@ -52,7 +52,7 @@ export default async function PlataformaTaxasPage({ params }: PageProps) {
     <FeeTablesClient
       platform={serializePlatform(platform)}
       initialTables={tables.map(serializeFeeTable)}
-      canEdit={hasPermission(user.permissions, "platforms:edit")}
+      canEdit={hasPermission(user.permissions, "fees:manage")}
     />
   );
 }

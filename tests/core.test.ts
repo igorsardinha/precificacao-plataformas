@@ -136,11 +136,13 @@ describe("Controle de permissões (RBAC)", () => {
       hasAnyPermission(perms, ["users:delete", "roles:delete"]),
       false
     );
-    assert.equal(ALL_PERMISSION_CODES.length, 46);
+    assert.equal(ALL_PERMISSION_CODES.length, 50);
     assert.ok(ALL_PERMISSION_CODES.includes("reports:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("calculator:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("pricing_tables:create"));
     assert.ok(ALL_PERMISSION_CODES.includes("shipping:manage"));
+    assert.ok(ALL_PERMISSION_CODES.includes("fees:view"));
+    assert.ok(ALL_PERMISSION_CODES.includes("fees:manage"));
     assert.ok(ALL_PERMISSION_CODES.includes("negotiations:import"));
     assert.ok(ALL_PERMISSION_CODES.includes("products:import"));
     assert.ok(ALL_PERMISSION_CODES.includes("settings:edit"));
@@ -148,9 +150,11 @@ describe("Controle de permissões (RBAC)", () => {
     assert.ok(ALL_PERMISSION_CODES.includes("parameters:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("inventory:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("inventory:manage"));
+    assert.ok(ALL_PERMISSION_CODES.includes("inventory:import"));
     assert.ok(ALL_PERMISSION_CODES.includes("ai:use"));
     assert.ok(ALL_PERMISSION_CODES.includes("integrations:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("integrations:manage"));
+    assert.ok(ALL_PERMISSION_CODES.includes("integrations:publish"));
     assert.ok(ALL_PERMISSION_CODES.includes("audit:view"));
   });
 });

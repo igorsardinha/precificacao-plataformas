@@ -57,6 +57,7 @@ export default async function EstoquePage() {
       initialMovements={snapshot.movements}
       initialSummaries={snapshot.summaries}
       canManage={hasPermission(user.permissions, "inventory:manage")}
+      canImport={hasPermission(user.permissions, "inventory:import")}
     />
   );
 }

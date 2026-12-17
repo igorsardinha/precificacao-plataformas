@@ -92,6 +92,7 @@ export default async function MercadoLivreIntegrationPage({
         sysParams.enableInventoryManagement && sysParams.mlAutoSyncStock
       }
       canManage={hasPermission(user.permissions, "integrations:manage")}
+      canPublish={hasPermission(user.permissions, "integrations:publish")}
       initialBanner={
         paramsQuery.connected === "1"
           ? {

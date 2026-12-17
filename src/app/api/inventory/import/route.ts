@@ -56,7 +56,7 @@ function normalizeLookupKey(value: string): string {
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireApiPermission("inventory:manage");
+    const auth = await requireApiPermission("inventory:import");
     if (auth.response) return auth.response;
 
     const sysParams = await getSystemParameters();

@@ -41,6 +41,7 @@ interface InventoryClientProps {
   initialMovements: StockMovementDTO[];
   initialSummaries: ProductStockSummaryDTO[];
   canManage: boolean;
+  canImport?: boolean;
 }
 
 type InventoryTab = "saldos" | "kardex" | "depositos";
@@ -139,6 +140,7 @@ export function InventoryClient({
   initialMovements,
   initialSummaries,
   canManage,
+  canImport = false,
 }: InventoryClientProps) {
   const [warehouses, setWarehouses] =
     useState<WarehouseDTO[]>(initialWarehouses);
@@ -601,47 +603,56 @@ export function InventoryClient({
           </p>
         </div>
 
-        {canManage ? (
+        {canManage || canImport ? (
           <div className="flex flex-wrap items-center gap-2">
-            <IconHintButton
-              onClick={() => openMovementModal("PURCHASE_IN")}
-              hint="Registrar entrada / compra"
-              icon={<PackagePlus className="h-4 w-4" aria-hidden="true" />}
-              variant="emerald"
-              hintPosition="bottom"
-            />
-            <IconHintButton
-              onClick={() => openMovementModal("SALE_OUT")}
-              hint="Registrar saída / baixa (com explosão de kits)"
-              icon={<PackageMinus className="h-4 w-4" aria-hidden="true" />}
-              variant="amber"
-              hintPosition="bottom"
-            />
-            <IconHintButton
-              onClick={() => openMovementModal("TRANSFER")}
-              hint="Transferir entre depósitos"
-              icon={<ArrowLeftRight className="h-4 w-4" aria-hidden="true" />}
-              variant="secondary"
-              hintPosition="bottom"
-            />
-            <IconHintButton
-              onClick={openImportModal}
-              hint="Importar planilha de estoque (.xlsx / .csv)"
-              icon={<Upload className="h-4 w-4" aria-hidden="true" />}
-              variant="secondary"
-              hintPosition="bottom"
-            />
-            <IconHintButton
-              onClick={() => {
-                setWhError(null);
-                setWarehouseModalOpen(true);
-              }}
-              hint="Novo depósito"
-              icon={<Plus className="h-4 w-4" aria-hidden="true" />}
-              variant="primary"
-              hintPosition="bottom"
-              hintAlign="right"
-            />
+            {canManage ? (
+              <>
+                <IconHintButton
+                  onClick={() => openMovementModal("PURCHASE_IN")}
+                  hint="Registrar entrada / compra"
+                  icon={<PackagePlus className="h-4 w-4" aria-hidden="true" />}
+                  variant="emerald"
+                  hintPosition="bottom"
+                />
+                <IconHintButton
+                  onClick={() => openMovementModal("SALE_OUT")}
+                  hint="Registrar saída / baixa (com explosão de kits)"
+                  icon={<PackageMinus className="h-4 w-4" aria-hidden="true" />}
+                  variant="amber"
+                  hintPosition="bottom"
+                />
+                <IconHintButton
+                  onClick={() => openMovementModal("TRANSFER")}
+                  hint="Transferir entre depósitos"
+                  icon={<ArrowLeftRight className="h-4 w-4" aria-hidden="true" />}
+                  variant="secondary"
+                  hintPosition="bottom"
+                />
+              </>
+            ) : null}
+            {canImport ? (
+              <IconHintButton
+                onClick={openImportModal}
+                hint="Importar planilha de estoque (.xlsx / .csv)"
+                icon={<Upload className="h-4 w-4" aria-hidden="true" />}
+                variant="secondary"
+                hintPosition="bottom"
+                hintAlign={canManage ? "center" : "right"}
+              />
+            ) : null}
+            {canManage ? (
+              <IconHintButton
+                onClick={() => {
+                  setWhError(null);
+                  setWarehouseModalOpen(true);
+                }}
+                hint="Novo depósito"
+                icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+                variant="primary"
+                hintPosition="bottom"
+                hintAlign="right"
+              />
+            ) : null}
           </div>
         ) : null}
       </div>

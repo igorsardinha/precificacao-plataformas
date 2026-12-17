@@ -14,7 +14,7 @@ import { mlPublishSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireApiPermission("integrations:manage");
+    const auth = await requireApiPermission("integrations:publish");
     if (auth.response) return auth.response;
 
     const body = await request.json();

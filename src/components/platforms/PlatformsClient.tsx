@@ -15,6 +15,8 @@ interface PlatformsClientProps {
   canCreate: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  canViewShipping?: boolean;
+  canViewFees?: boolean;
 }
 
 const MAX_LOGO_BYTES = 500 * 1024; // 500 KB
@@ -50,6 +52,8 @@ export function PlatformsClient({
   canCreate,
   canEdit,
   canDelete,
+  canViewShipping = true,
+  canViewFees = true,
 }: PlatformsClientProps) {
   const [platforms, setPlatforms] = useState<PlatformDTO[]>(initialPlatforms);
   const [searchTerm, setSearchTerm] = useState("");
@@ -385,28 +389,36 @@ export function PlatformsClient({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Link
-                          href={`/plataformas/${platform.id}/frete`}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-                        >
-                          <Truck className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Custos de Frete</span>
-                          <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 shadow-2xs">
-                            {platform.shippingTableCount ?? 0}
-                          </span>
-                        </Link>
-                        <Link
-                          href={`/plataformas/${platform.id}/taxas`}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-                        >
-                          <Percent className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Taxas Variáveis</span>
-                          <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 shadow-2xs">
-                            {platform.feeTableCount ?? 0}
-                          </span>
-                        </Link>
-                      </div>
+                      {canViewShipping || canViewFees ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {canViewShipping ? (
+                            <Link
+                              href={`/plataformas/${platform.id}/frete`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                            >
+                              <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Custos de Frete</span>
+                              <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 shadow-2xs">
+                                {platform.shippingTableCount ?? 0}
+                              </span>
+                            </Link>
+                          ) : null}
+                          {canViewFees ? (
+                            <Link
+                              href={`/plataformas/${platform.id}/taxas`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                            >
+                              <Percent className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Taxas Variáveis</span>
+                              <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 shadow-2xs">
+                                {platform.feeTableCount ?? 0}
+                              </span>
+                            </Link>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
                     </td>
                     <td className="max-w-xs truncate px-4 py-3 text-xs text-slate-500">
                       {platform.notes ?? "—"}
