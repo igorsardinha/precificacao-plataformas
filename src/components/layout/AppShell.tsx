@@ -43,10 +43,12 @@ import type { AuthUser } from "@/lib/auth";
 import type { BrandingSettingsDTO } from "@/lib/branding";
 import type { HeaderNotificationItem } from "@/lib/notifications";
 import { hasPermission, type PermissionCode } from "@/lib/permissions";
+import { LATEST_RELEASE_DATE_LABEL } from "@/lib/whats-new";
 
 interface NavItem {
   href: string;
   label: string;
+  badge?: string;
   permissions: PermissionCode[];
   requiresInventoryEnabled?: boolean;
   icon:
@@ -149,6 +151,7 @@ const NAV_GROUPS: NavGroup[] = [
       {
         href: "/estoque",
         label: "Estoque",
+        badge: "BETA",
         permissions: ["inventory:view"],
         requiresInventoryEnabled: true,
         icon: "inventory",
@@ -168,6 +171,7 @@ const NAV_GROUPS: NavGroup[] = [
       {
         href: "/integracoes/mercadolivre",
         label: "Mercado Livre",
+        badge: "BETA",
         permissions: ["integrations:view"],
         icon: "ml-integration",
       },
@@ -453,7 +457,18 @@ export function AppShell({
                         }
                       >
                         <NavIcon name={item.icon} />
-                        <span>{item.label}</span>
+                        <span className="truncate">{item.label}</span>
+                        {item.badge ? (
+                          <span
+                            className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ring-1 ${
+                              isActive
+                                ? "bg-white/20 text-white ring-white/40"
+                                : "bg-amber-400/20 text-amber-200 ring-amber-300/40"
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        ) : null}
                       </Link>
                     );
                   })}
@@ -533,7 +548,7 @@ export function AppShell({
           <div className="flex items-center gap-2 sm:gap-3">
             <IconHintButton
               onClick={() => setWhatsNewOpen(true)}
-              hint="Novidades da atualização (12/12/2026)"
+              hint={`Novidades da atualização (${LATEST_RELEASE_DATE_LABEL})`}
               icon={
                 <Sparkles
                   className="h-4 w-4 text-indigo-600"

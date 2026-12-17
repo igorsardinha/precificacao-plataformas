@@ -3,6 +3,8 @@
 import {
   ArrowLeftRight,
   Boxes,
+  Download,
+  FileSpreadsheet,
   History,
   Layers,
   PackageMinus,
@@ -11,6 +13,7 @@ import {
   Search,
   Settings2,
   Trash2,
+  Upload,
   Warehouse,
 } from "lucide-react";
 import { useId, useMemo, useState, type FormEvent } from "react";
@@ -29,6 +32,7 @@ import {
   type WarehouseDTO,
   type WarehouseType,
 } from "@/lib/inventory";
+import type { InventoryImportMode } from "@/lib/inventory-import";
 import { slugify } from "@/lib/validators";
 
 interface InventoryClientProps {
@@ -48,6 +52,79 @@ type MovementKindForm =
   | "RESERVE"
   | "RELEASE"
   | "TRANSFER";
+
+type ImportRowStatus =
+  | "apply"
+  | "unchanged"
+  | "kit_skipped"
+  | "not_found"
+  | "invalid"
+  | "duplicate_in_file";
+
+interface InventoryImportPreviewRow {
+  rowNumber: number;
+  sku: string;
+  productName: string | null;
+  warehouseName: string | null;
+  currentOnHand: number | null;
+  newOnHand: number | null;
+  delta: number | null;
+  newMinStock: number | null;
+  newSafetyBuffer: number | null;
+  unitCost: number | null;
+  status: ImportRowStatus;
+  message: string;
+}
+
+interface InventoryImportSummary {
+  total: number;
+  validApply: number;
+  unchanged: number;
+  kitSkipped: number;
+  notFound: number;
+  invalid: number;
+  duplicateInFile: number;
+  applied: number;
+  movementsCreated: number;
+}
+
+function getImportStatusBadge(status: ImportRowStatus): {
+  label: string;
+  className: string;
+} {
+  switch (status) {
+    case "apply":
+      return {
+        label: "Aplicar",
+        className: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+      };
+    case "unchanged":
+      return {
+        label: "Sem alteração",
+        className: "bg-slate-100 text-slate-600 ring-slate-200",
+      };
+    case "kit_skipped":
+      return {
+        label: "Kit ignorado",
+        className: "bg-violet-50 text-violet-700 ring-violet-200",
+      };
+    case "not_found":
+      return {
+        label: "SKU não existe",
+        className: "bg-amber-50 text-amber-800 ring-amber-200",
+      };
+    case "duplicate_in_file":
+      return {
+        label: "Duplicado",
+        className: "bg-amber-50 text-amber-800 ring-amber-200",
+      };
+    case "invalid":
+      return {
+        label: "Inválido",
+        className: "bg-rose-50 text-rose-700 ring-rose-200",
+      };
+  }
+}
 
 function formatCurrency(value: number): string {
   return value.toLocaleString("pt-BR", {
@@ -124,9 +201,28 @@ export function InventoryClient({
   );
   const [deletingWh, setDeletingWh] = useState(false);
 
+  // Modal Importação de Planilha
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importMode, setImportMode] =
+    useState<InventoryImportMode>("set_balance");
+  const [importWarehouseId, setImportWarehouseId] = useState<number>(
+    initialWarehouses.find((w) => w.isDefault)?.id ??
+      initialWarehouses[0]?.id ??
+      0
+  );
+  const [importReference, setImportReference] = useState("");
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importPreview, setImportPreview] = useState<{
+    summary: InventoryImportSummary;
+    rows: InventoryImportPreviewRow[];
+  } | null>(null);
+
   const moveModalTitleId = useId();
   const configModalTitleId = useId();
   const whModalTitleId = useId();
+  const importModalTitleId = useId();
 
   // Recalcula exibição quando filtra por depósito específico
   const viewSummaries = useMemo(() => {
@@ -420,14 +516,84 @@ export function InventoryClient({
     }
   }
 
+  function openImportModal() {
+    const defaultWhId =
+      warehouses.find((w) => w.isDefault)?.id ?? warehouses[0]?.id ?? 0;
+    setImportWarehouseId(defaultWhId);
+    setImportMode("set_balance");
+    setImportReference("");
+    setImportFile(null);
+    setImportPreview(null);
+    setImportError(null);
+    setImportModalOpen(true);
+  }
+
+  async function runImportRequest(dryRun: boolean) {
+    if (!importFile) {
+      setImportError("Selecione um arquivo .xlsx ou .csv antes de continuar.");
+      return;
+    }
+
+    setImportLoading(true);
+    setImportError(null);
+    setFeedback(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", importFile);
+      formData.append("dryRun", String(dryRun));
+      formData.append("mode", importMode);
+      if (importWarehouseId > 0) {
+        formData.append("warehouseId", String(importWarehouseId));
+      }
+      if (importReference.trim()) {
+        formData.append("reference", importReference.trim());
+      }
+
+      const response = await fetch("/api/inventory/import", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        setImportError(data.error ?? "Não foi possível processar a planilha.");
+        return;
+      }
+
+      setImportPreview({
+        summary: data.summary,
+        rows: data.rows,
+      });
+
+      if (!dryRun && data.snapshot) {
+        setWarehouses(data.snapshot.warehouses);
+        setBalances(data.snapshot.balances);
+        setMovements(data.snapshot.movements);
+        setSummaries(data.snapshot.summaries);
+        setImportModalOpen(false);
+        setFeedback(
+          `Importação concluída: ${data.summary.applied} SKU(s) atualizado(s) e ${data.summary.movementsCreated} movimentação(ões) registrada(s) no Kardex.`
+        );
+      }
+    } catch {
+      setImportError("Erro de conexão ao processar planilha de estoque.");
+    } finally {
+      setImportLoading(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Cabeçalho */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
             <Boxes className="h-6 w-6 text-indigo-600" aria-hidden="true" />
             <span>Gestão de Estoque</span>
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-800 ring-1 ring-amber-300">
+              BETA
+            </span>
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Controle saldos por depósito, explosão automática de kits, Kardex de
@@ -455,6 +621,13 @@ export function InventoryClient({
               onClick={() => openMovementModal("TRANSFER")}
               hint="Transferir entre depósitos"
               icon={<ArrowLeftRight className="h-4 w-4" aria-hidden="true" />}
+              variant="secondary"
+              hintPosition="bottom"
+            />
+            <IconHintButton
+              onClick={openImportModal}
+              hint="Importar planilha de estoque (.xlsx / .csv)"
+              icon={<Upload className="h-4 w-4" aria-hidden="true" />}
               variant="secondary"
               hintPosition="bottom"
             />
@@ -1259,6 +1432,262 @@ export function InventoryClient({
             />
           </div>
         </form>
+      </ModalDialog>
+
+      {/* Modal Importação de Planilha */}
+      <ModalDialog
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        titleId={importModalTitleId}
+        title="Importar Planilha de Estoque"
+        description="Baixe o modelo (.xlsx ou .csv), preencha SKUs e quantidades e pré-visualize os ajustes antes de confirmar."
+        maxWidthClass="max-w-4xl"
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+            <div className="flex items-center gap-2 text-xs text-slate-700">
+              <FileSpreadsheet
+                className="h-4 w-4 text-emerald-600"
+                aria-hidden="true"
+              />
+              <span>
+                Colunas aceitas: <strong>SKU</strong>,{" "}
+                <strong>Quantidade</strong>, Depósito, Estoque Mínimo, Buffer
+                Segurança, Custo Unitário e Observações.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href="/api/inventory/template?format=xlsx"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Modelo .xlsx</span>
+              </a>
+              <a
+                href="/api/inventory/template?format=csv"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Modelo .csv</span>
+              </a>
+            </div>
+          </div>
+
+          {importError ? (
+            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {importError}
+            </p>
+          ) : null}
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Modo de Importação
+              </label>
+              <select
+                value={importMode}
+                onChange={(e) => {
+                  setImportMode(e.target.value as InventoryImportMode);
+                  setImportPreview(null);
+                }}
+                className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+              >
+                <option value="set_balance">Definir Saldo (Inventário)</option>
+                <option value="add_purchase">Somar Entrada (Compra)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Depósito Padrão (quando omitido)
+              </label>
+              <select
+                value={importWarehouseId}
+                onChange={(e) => {
+                  setImportWarehouseId(Number(e.target.value));
+                  setImportPreview(null);
+                }}
+                className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+              >
+                {warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Referência do Lote (opcional)
+              </label>
+              <input
+                type="text"
+                value={importReference}
+                onChange={(e) => setImportReference(e.target.value)}
+                placeholder="Ex.: INV-DEZ-2026 ou NF-1042"
+                className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Arquivo (.xlsx ou .csv, até 5 MB) *
+              </label>
+              <input
+                type="file"
+                accept=".xlsx,.csv"
+                onChange={(e) => {
+                  setImportFile(e.target.files?.[0] ?? null);
+                  setImportPreview(null);
+                  setImportError(null);
+                }}
+                className="block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100"
+              />
+            </div>
+          </div>
+
+          {importPreview ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                  Prontos para aplicar: {importPreview.summary.validApply}
+                </span>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-700 ring-1 ring-slate-200">
+                  Sem alteração: {importPreview.summary.unchanged}
+                </span>
+                <span className="rounded-full bg-violet-50 px-2.5 py-1 font-medium text-violet-700 ring-1 ring-violet-200">
+                  Kits ignorados: {importPreview.summary.kitSkipped}
+                </span>
+                <span className="rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-800 ring-1 ring-amber-200">
+                  Não encontrados: {importPreview.summary.notFound}
+                </span>
+                <span className="rounded-full bg-rose-50 px-2.5 py-1 font-medium text-rose-700 ring-1 ring-rose-200">
+                  Inválidos / Duplicados:{" "}
+                  {importPreview.summary.invalid +
+                    importPreview.summary.duplicateInFile}
+                </span>
+              </div>
+
+              <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
+                <table className="min-w-full divide-y divide-slate-200 text-xs">
+                  <thead className="sticky top-0 bg-slate-50 text-left font-semibold uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Linha</th>
+                      <th className="px-3 py-2">SKU / Produto</th>
+                      <th className="px-3 py-2">Depósito</th>
+                      <th className="px-3 py-2 text-right">
+                        Saldo (Atual → Novo)
+                      </th>
+                      <th className="px-3 py-2 text-right">Variação</th>
+                      <th className="px-3 py-2 text-right">Mín / Buf</th>
+                      <th className="px-3 py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {importPreview.rows.map((row) => {
+                      const badge = getImportStatusBadge(row.status);
+                      return (
+                        <tr
+                          key={`${row.rowNumber}-${row.sku}`}
+                          className="hover:bg-slate-50/70"
+                        >
+                          <td className="px-3 py-2 text-slate-500 tabular-nums">
+                            {row.rowNumber}
+                          </td>
+                          <td className="px-3 py-2">
+                            <span className="font-mono font-semibold text-slate-800">
+                              {row.sku || "—"}
+                            </span>
+                            {row.productName ? (
+                              <span className="block truncate max-w-48 text-[11px] text-slate-500">
+                                {row.productName}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2 text-slate-700">
+                            {row.warehouseName ?? "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+                            {row.currentOnHand !== null &&
+                            row.newOnHand !== null
+                              ? `${row.currentOnHand} → ${row.newOnHand}`
+                              : "—"}
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right font-semibold tabular-nums ${
+                              (row.delta ?? 0) > 0
+                                ? "text-emerald-700"
+                                : (row.delta ?? 0) < 0
+                                  ? "text-rose-700"
+                                  : "text-slate-500"
+                            }`}
+                          >
+                            {row.delta === null
+                              ? "—"
+                              : row.delta > 0
+                                ? `+${row.delta}`
+                                : row.delta}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                            {row.newMinStock !== null ||
+                            row.newSafetyBuffer !== null
+                              ? `${row.newMinStock ?? 0} / ${row.newSafetyBuffer ?? 0}`
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-2">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${badge.className}`}
+                            >
+                              {badge.label}
+                            </span>
+                            <span className="mt-0.5 block text-[11px] text-slate-500">
+                              {row.message}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(false)}
+              className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => runImportRequest(true)}
+              disabled={importLoading || !importFile}
+              className="min-h-10 rounded-xl border border-indigo-200 bg-indigo-50 px-4 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+            >
+              {importLoading ? "Analisando..." : "Pré-visualizar"}
+            </button>
+            <button
+              type="button"
+              onClick={() => runImportRequest(false)}
+              disabled={
+                importLoading ||
+                !importFile ||
+                !importPreview ||
+                importPreview.summary.validApply === 0
+              }
+              className="min-h-10 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {importLoading
+                ? "Aplicando..."
+                : `Confirmar Importação (${importPreview?.summary.validApply ?? 0})`}
+            </button>
+          </div>
+        </div>
       </ModalDialog>
 
       <ConfirmDialog

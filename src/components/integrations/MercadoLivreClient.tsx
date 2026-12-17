@@ -285,9 +285,12 @@ export function MercadoLivreClient({
       {/* Cabeçalho */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
             <Link2 className="h-6 w-6 text-amber-500" aria-hidden="true" />
             <span>Integração Mercado Livre (API Oficial)</span>
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-800 ring-1 ring-amber-300">
+              BETA
+            </span>
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Conecte sua conta via OAuth 2.0 + PKCE, vincule anúncios MLB aos

@@ -1,7 +1,7 @@
 import type { PermissionCode } from "./permissions";
 
-export const LATEST_RELEASE_ID = "2026-12-12";
-export const LATEST_RELEASE_DATE_LABEL = "12/12/2026";
+export const LATEST_RELEASE_ID = "2026-12-17";
+export const LATEST_RELEASE_DATE_LABEL = "17/12/2026";
 
 export type WhatsNewBadgeTone =
   | "indigo"
@@ -15,6 +15,7 @@ export interface WhatsNewItem {
   id: string;
   badge: string;
   badgeTone: WhatsNewBadgeTone;
+  isBeta?: boolean;
   title: string;
   description: string;
   href?: string;
@@ -23,64 +24,67 @@ export interface WhatsNewItem {
 
 export const LATEST_RELEASE_ITEMS: readonly WhatsNewItem[] = [
   {
-    id: "system-parameters",
-    badge: "Novo",
-    badgeTone: "indigo",
-    title: "Tela de Parâmetros do Sistema",
+    id: "mercadolivre-integration",
+    badge: "Integrações",
+    badgeTone: "amber",
+    isBeta: true,
+    title: "Integração Mercado Livre (API Oficial)",
     description:
-      "Configure globalmente se usa frete cubado (e divisor 6000/5000/3333), modo padrão de cálculo, arredondamento psicológico (,90 / ,99 / 0,10 / 0,50), imposto padrão, limite de margem baixa, aviso de vencimento e itens por página.",
-    href: "/parametros",
-    requiredPermission: "parameters:view",
+      "Conecte sua conta via OAuth 2.0 + PKCE, sincronize anúncios MLB com vínculo automático por SKU/EAN e publique preços e saldos em lote com 1 clique.",
+    href: "/integracoes/mercadolivre",
+    requiredPermission: "integrations:view",
   },
   {
-    id: "margin-markup",
-    badge: "Precificação",
+    id: "inventory-management",
+    badge: "Estoque",
+    badgeTone: "amber",
+    isBeta: true,
+    title: "Gestão de Estoque Multi-Depósito",
+    description:
+      "Controle saldos por depósito, estoque virtual de kits com baixa automática de componentes, histórico Kardex, buffer de segurança e chave ativa/desativa em Parâmetros.",
+    href: "/estoque",
+    requiredPermission: "inventory:view",
+  },
+  {
+    id: "inventory-spreadsheet-import",
+    badge: "Estoque",
+    badgeTone: "amber",
+    isBeta: true,
+    title: "Importação de Planilha de Estoque",
+    description:
+      "Baixe o modelo .xlsx/.csv, pré-visualize alterações antes de confirmar e importe saldos (Inventário) ou entradas em lote (Compra com CMP) direto no Kardex.",
+    href: "/estoque",
+    requiredPermission: "inventory:manage",
+  },
+  {
+    id: "ai-copilot",
+    badge: "IA",
+    badgeTone: "violet",
+    title: "Copiloto de Precificação com IA",
+    description:
+      "Converse sobre seu catálogo, margens e estoque real, gere diagnósticos executivos automáticos e utilize sua chave gratuita do Google Gemini.",
+    href: "/ia",
+    requiredPermission: "ai:use",
+  },
+  {
+    id: "variable-fee-tables",
+    badge: "Taxas",
     badgeTone: "emerald",
-    title: "Precificação por Margem ou Markup",
+    title: "Taxas Variáveis por Faixa de Preço",
     description:
-      "Alterne na Calculadora entre Margem (% sobre Venda), Markup Líquido (% sobre Custo, aceitando >100% com convergência de frete) e Markup Multiplicador (x), com coluna MARKUP, exportação analítica e recálculo em 1 clique.",
-    href: "/calculadora",
-    requiredPermission: "calculator:view",
-  },
-  {
-    id: "shipping-volumetric-override",
-    badge: "Frete",
-    badgeTone: "sky",
-    title: "Controle de Peso Cubado por Tabela de Frete",
-    description:
-      "Cada tabela de frete pode seguir o padrão global, forçar o uso do peso cubado ou considerar apenas o peso real (com divisor próprio opcional), refletido no simulador e na calculadora.",
+      "Cadastre comissões e taxas fixas escalonadas por faixa de preço com modelos prontos para Shopee 2026 (CNPJ/CPF) e TikTok Shop na Calculadora, Matriz e Relatórios.",
     href: "/plataformas",
     requiredPermission: "platforms:view",
   },
   {
-    id: "column-visibility",
-    badge: "Produtividade",
-    badgeTone: "violet",
-    title: "Seletor de Colunas nas Tabelas",
+    id: "stability-and-ux",
+    badge: "Melhorias",
+    badgeTone: "sky",
+    title: "Estabilidade em Nuvem e Alinhamento Visual",
     description:
-      "Escolha quais colunas visualizar no Cadastro de Produtos e na Calculadora (incluindo colunas extras como Marca, Categoria, Fornecedor, Concorrente e Imposto s/ Custo), com salvamento automático.",
-    href: "/produtos",
-    requiredPermission: "products:view",
-  },
-  {
-    id: "compact-icon-hints",
-    badge: "Visual",
-    badgeTone: "amber",
-    title: "Botões Compactos com HINT Instantâneo",
-    description:
-      "Reduzimos o peso visual das barras de ação na Calculadora e demais telas usando botões somente ícone com dica flutuante instantânea ao passar o mouse.",
+      "Otimizamos o pool de conexões PostgreSQL em ambiente serverless e corrigimos o alinhamento dos campos de Taxa e Comissão na Calculadora.",
     href: "/calculadora",
     requiredPermission: "calculator:view",
-  },
-  {
-    id: "parameters-permissions",
-    badge: "Segurança",
-    badgeTone: "slate",
-    title: "Permissões Dedicadas de Configurações e Parâmetros",
-    description:
-      "Agora é possível liberar separadamente nos Perfis quem pode visualizar ou editar os Parâmetros do Sistema e quem pode acessar a Personalização Visual.",
-    href: "/perfis",
-    requiredPermission: "roles:view",
   },
 ];
 

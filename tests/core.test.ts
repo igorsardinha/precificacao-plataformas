@@ -87,6 +87,11 @@ import {
   computeWeightedAverageCost,
 } from "../src/lib/inventory";
 import {
+  buildInventoryTemplateCsv,
+  buildInventoryTemplateXlsx,
+  parseInventorySpreadsheet,
+} from "../src/lib/inventory-import";
+import {
   detectAiProvider,
   extractGoogleModelName,
 } from "../src/lib/ai-config";
@@ -2603,9 +2608,21 @@ describe("Seletor de Colunas Visíveis (Produtos e Calculadora)", () => {
 
 describe("Popup de Novidades do Lançamento", () => {
   it("contém itens válidos sem IDs duplicados e permissões catalogadas", () => {
+    assert.equal(LATEST_RELEASE_ID, "2026-12-17");
     assert.ok(LATEST_RELEASE_ITEMS.length >= 6);
     const ids = new Set(LATEST_RELEASE_ITEMS.map((item) => item.id));
     assert.equal(ids.size, LATEST_RELEASE_ITEMS.length);
+
+    const betaIds = [
+      "mercadolivre-integration",
+      "inventory-management",
+      "inventory-spreadsheet-import",
+    ];
+    for (const betaId of betaIds) {
+      const found = LATEST_RELEASE_ITEMS.find((item) => item.id === betaId);
+      assert.ok(found, `Item ${betaId} deve existir em LATEST_RELEASE_ITEMS`);
+      assert.equal(found.isBeta, true);
+    }
 
     for (const item of LATEST_RELEASE_ITEMS) {
       assert.ok(item.title.trim().length > 0);
@@ -3401,5 +3418,94 @@ describe("Gestão de Estoque, Diagnóstico IA e Integração Mercado Livre", () 
       { NODE_ENV: "development" }
     );
     assert.equal(devUrl, "postgresql://user:pass@localhost:5432/app");
+  });
+});
+
+describe("Importação de Planilha de Estoque", () => {
+  it("faz round-trip completo de geração e leitura de planilha .xlsx", async () => {
+    const buffer = await buildInventoryTemplateXlsx([
+      {
+        sku: "SKU-EST-01",
+        quantity: 42,
+        warehouse: "Estoque Principal",
+        minStock: 10,
+        safetyBuffer: 2,
+        unitCost: 29.9,
+        notes: "Inventário dezembro",
+      },
+      {
+        sku: "SKU-EST-02",
+        quantity: 0,
+        warehouse: "Mercado Livre Full",
+        minStock: 5,
+        safetyBuffer: 0,
+        unitCost: null,
+        notes: "Zerado",
+      },
+    ]);
+
+    const parsed = await parseInventorySpreadsheet(buffer, "modelo-estoque.xlsx");
+    assert.equal(parsed.length, 2);
+
+    assert.equal(parsed[0].sku, "SKU-EST-01");
+    assert.equal(parsed[0].quantity, 42);
+    assert.equal(parsed[0].warehouse, "Estoque Principal");
+    assert.equal(parsed[0].minStock, 10);
+    assert.equal(parsed[0].safetyBuffer, 2);
+    assert.equal(parsed[0].unitCost, 29.9);
+    assert.equal(parsed[0].notes, "Inventário dezembro");
+    assert.equal(parsed[0].parseError, null);
+
+    assert.equal(parsed[1].sku, "SKU-EST-02");
+    assert.equal(parsed[1].quantity, 0);
+    assert.equal(parsed[1].warehouse, "Mercado Livre Full");
+    assert.equal(parsed[1].minStock, 5);
+    assert.equal(parsed[1].safetyBuffer, 0);
+    assert.equal(parsed[1].unitCost, null);
+    assert.equal(parsed[1].parseError, null);
+  });
+
+  it("faz round-trip de modelo .csv com BOM e ponto-e-vírgula", async () => {
+    const csv = buildInventoryTemplateCsv([
+      {
+        sku: "SKU-CSV-1",
+        quantity: 15,
+        warehouse: "Estoque Principal",
+        minStock: 4,
+        safetyBuffer: 1,
+        unitCost: 45.5,
+        notes: "Lote A",
+      },
+    ]);
+
+    const parsed = await parseInventorySpreadsheet(
+      Buffer.from(csv, "utf-8"),
+      "estoque.csv"
+    );
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].sku, "SKU-CSV-1");
+    assert.equal(parsed[0].quantity, 15);
+    assert.equal(parsed[0].unitCost, 45.5);
+    assert.equal(parsed[0].parseError, null);
+  });
+
+  it("sinaliza erros para SKU vazio, quantidade negativa/fracionada e custo inválido", async () => {
+    const csv = [
+      "SKU;Quantidade;Deposito;Estoque Minimo;Buffer Seguranca;Custo Unitario;Observacoes",
+      ";10;Estoque Principal;2;1;20,00;Sem SKU",
+      "SKU-NEG;-5;Estoque Principal;2;1;20,00;Negativo",
+      "SKU-FRAC;10,5;Estoque Principal;2;1;20,00;Fracionado",
+      "SKU-COST;10;Estoque Principal;2;1;abc;Custo invalido",
+    ].join("\n");
+
+    const parsed = await parseInventorySpreadsheet(
+      Buffer.from(csv, "utf-8"),
+      "erros.csv"
+    );
+    assert.equal(parsed.length, 4);
+    assert.equal(parsed[0].parseError, "SKU em branco.");
+    assert.ok(parsed[1].parseError?.includes("Quantidade inválida"));
+    assert.ok(parsed[2].parseError?.includes("Quantidade inválida"));
+    assert.equal(parsed[3].parseError, "Custo unitário inválido.");
   });
 });

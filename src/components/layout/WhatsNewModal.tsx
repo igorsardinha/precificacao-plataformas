@@ -109,7 +109,7 @@ export function WhatsNewModal({
       onClose={handleClose}
       title={`Novidades do sistema — ${LATEST_RELEASE_DATE_LABEL}`}
       titleId={titleId}
-      description="Confira todas as melhorias e recursos liberados hoje para agilizar sua precificação."
+      description="Confira as novidades liberadas hoje. Recursos sinalizados como BETA estão em evolução contínua."
       closedBy="any"
       maxWidthClass="max-w-2xl"
     >
@@ -128,11 +128,18 @@ export function WhatsNewModal({
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${BADGE_CLASSES[item.badgeTone]}`}
-                    >
-                      {item.badge}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${BADGE_CLASSES[item.badgeTone]}`}
+                      >
+                        {item.badge}
+                      </span>
+                      {item.isBeta ? (
+                        <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900 ring-1 ring-amber-300">
+                          BETA
+                        </span>
+                      ) : null}
+                    </div>
                     <Sparkles
                       className="h-3.5 w-3.5 text-indigo-500"
                       aria-hidden="true"
