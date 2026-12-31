@@ -68,6 +68,7 @@ export default async function ProdutosPage() {
       canEdit={hasPermission(user.permissions, "products:edit")}
       canDelete={hasPermission(user.permissions, "products:delete")}
       canImport={hasPermission(user.permissions, "products:import")}
+      canViewHistory={hasPermission(user.permissions, "history:view")}
     />
   );
 }

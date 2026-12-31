@@ -136,6 +136,10 @@ import {
   monthlyFixedCostCreateSchema,
   salesEstimatesBatchSchema,
 } from "../src/lib/validators";
+import {
+  filterCommandPaletteItems,
+  resolveBreadcrumbsForPath,
+} from "../src/lib/navigation-helpers";
 import { buildPrismaDatasourceUrl } from "../src/lib/prisma-url";
 import { buildDeterministicDiagnostics } from "../src/lib/ai-diagnostics";
 import { decryptSecret, encryptSecret } from "../src/lib/crypto-tokens";
@@ -4759,5 +4763,67 @@ describe("Suite 28 — Ads (ACOS/ROAS), Histórico, Ponto de Equilíbrio/ABC e A
       "ponto-equilibrio-abc"
     );
     assert.equal(resolveManualSectionForPath("/manual"), null);
+  });
+});
+
+describe("Suite 29 — Navegação, Breadcrumbs e Paleta de Comandos (Ctrl+K)", () => {
+  it("resolve breadcrumbs dinâmicos para rotas simples e aninhadas", () => {
+    assert.deepEqual(resolveBreadcrumbsForPath("/"), [{ label: "Dashboard" }]);
+    assert.deepEqual(resolveBreadcrumbsForPath("/plataformas/5/taxas"), [
+      { label: "Plataformas", href: "/plataformas" },
+      { label: "Tabelas de Taxas" },
+    ]);
+    assert.deepEqual(resolveBreadcrumbsForPath("/plataformas/5/frete"), [
+      { label: "Plataformas", href: "/plataformas" },
+      { label: "Tabelas de Frete" },
+    ]);
+    assert.deepEqual(resolveBreadcrumbsForPath("/precificacao/historico"), [
+      { label: "Precificação" },
+      { label: "Histórico de Preços" },
+    ]);
+    assert.deepEqual(resolveBreadcrumbsForPath("/financeiro/ponto-equilibrio"), [
+      { label: "Visão Geral", href: "/" },
+      { label: "Equilíbrio & Curva ABC" },
+    ]);
+    assert.deepEqual(resolveBreadcrumbsForPath("/calculadora"), [
+      { label: "Precificação" },
+      { label: "Calculadora" },
+    ]);
+    assert.deepEqual(resolveBreadcrumbsForPath("/manual"), [
+      { label: "Ajuda" },
+      { label: "Manual de Uso" },
+    ]);
+  });
+
+  it("filtra itens da paleta de comandos sem acento e respeita limite máximo", () => {
+    const sample = Array.from({ length: 20 }, (_, i) => ({
+      id: `item-${i}`,
+      title:
+        i === 0
+          ? "Calculadora de Precificação"
+          : i === 1
+            ? "Equilíbrio & Curva ABC"
+            : i === 2
+              ? "Histórico de Preços"
+              : `Item ${i}`,
+      subtitle: "Subtítulo",
+      group: (i < 10 ? "Telas" : "Manual") as "Telas" | "Manual",
+      href: `/rota-${i}`,
+      keywords: i === 0 ? ["calculo", "shopee"] : [],
+    }));
+
+    assert.equal(filterCommandPaletteItems(sample, "").length, 16);
+    assert.equal(
+      filterCommandPaletteItems(sample, "calculo")[0]?.id,
+      "item-0"
+    );
+    assert.equal(
+      filterCommandPaletteItems(sample, "equilibrio")[0]?.id,
+      "item-1"
+    );
+    assert.equal(
+      filterCommandPaletteItems(sample, "historico")[0]?.id,
+      "item-2"
+    );
   });
 });

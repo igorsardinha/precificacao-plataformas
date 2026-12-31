@@ -31,6 +31,7 @@ import {
 import { IconHintButton } from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
+import { useToast } from "@/components/ui/ToastProvider";
 import { formatDatePtBr, formatDateTimePtBr } from "@/lib/date-format";
 import {
   resolveFeeForPrice,
@@ -165,6 +166,7 @@ export function PricingCalculatorClient({
   canExport = true,
   canViewFees = false,
 }: PricingCalculatorClientProps) {
+  const toast = useToast();
   const defaultPlatform =
     platforms.find((p) => p.slug === "mercado-livre") ?? platforms[0] ?? null;
 
@@ -1563,11 +1565,13 @@ export function PricingCalculatorClient({
       ]);
       setActivePricingTable(savedTable);
       setSaveModalOpen(false);
-      setStatusMessage(
-        `Tabela "${savedTable.name}" ${isUpdate ? "atualizada" : "salva"} com sucesso (${savedTable.itemCount} produto(s)).`
-      );
+      const savedMsg = `Tabela "${savedTable.name}" ${isUpdate ? "atualizada" : "salva"} com sucesso (${savedTable.itemCount} produto(s)).`;
+      setStatusMessage(savedMsg);
+      toast.success(savedMsg);
     } catch {
-      setSaveFormError("Erro de comunicação ao salvar a tabela.");
+      const msg = "Erro de comunicação ao salvar a tabela.";
+      setSaveFormError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -1712,9 +1716,9 @@ export function PricingCalculatorClient({
 
       applyTableToCalculatorState(table);
       setLoadModalOpen(false);
-      setStatusMessage(
-        `Tabela "${table.name}" carregada (${table.items.length} produto(s) recuperado(s)).`
-      );
+      const msg = `Tabela "${table.name}" carregada (${table.items.length} produto(s) recuperado(s)).`;
+      setStatusMessage(msg);
+      toast.info(msg);
     } catch {
       setLoadTableError("Erro de comunicação ao carregar a tabela salva.");
     } finally {
@@ -1870,6 +1874,91 @@ export function PricingCalculatorClient({
         </Link>
       </div>
     );
+  }
+
+  const baselineSaleMap: Record<string, string> = {};
+  const baselineFreightMap: Record<string, string> = {};
+  const baselineOptMap: Record<string, boolean> = {};
+  for (const saved of initialSavedPrices) {
+    if (
+      activePricingTable &&
+      saved.platformId === activePricingTable.platformId
+    ) {
+      continue;
+    }
+    const k = priceKey(saved.platformId, saved.productId);
+    baselineSaleMap[k] = String(saved.salePrice);
+    if (saved.customFreight !== null) {
+      baselineFreightMap[k] = String(saved.customFreight);
+    }
+    if (saved.offerOptionalFreeShipping) {
+      baselineOptMap[k] = true;
+    }
+  }
+  if (activePricingTable) {
+    for (const item of activePricingTable.items) {
+      const k = priceKey(activePricingTable.platformId, item.productId);
+      if (item.salePrice > 0) baselineSaleMap[k] = String(item.salePrice);
+      if (item.customFreight !== null) {
+        baselineFreightMap[k] = String(item.customFreight);
+      }
+      if (item.offerOptionalFreeShipping) baselineOptMap[k] = true;
+    }
+  }
+
+  let dirtyChangesCount = 0;
+  for (const product of products) {
+    if (!includedProductIdSet.has(product.id)) continue;
+    const k = priceKey(activePlatform.id, product.id);
+    const curSale = parseDecimal(salePriceInputs[k] ?? "");
+    const baseSale = parseDecimal(baselineSaleMap[k] ?? "");
+    const curFreight = (customFreightInputs[k] ?? "").trim();
+    const baseFreight = (baselineFreightMap[k] ?? "").trim();
+    const curOpt = Boolean(optionalFreeShippingByKey[k]);
+    const baseOpt = Boolean(baselineOptMap[k]);
+    if (
+      Math.abs(curSale - baseSale) >= 0.005 ||
+      curFreight !== baseFreight ||
+      curOpt !== baseOpt
+    ) {
+      dirtyChangesCount += 1;
+    }
+  }
+
+  function handleDiscardChanges() {
+    if (!activePlatform) return;
+    const prefix = `${activePlatform.id}:`;
+    setSalePriceInputs((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      for (const [k, v] of Object.entries(baselineSaleMap)) {
+        if (k.startsWith(prefix)) next[k] = v;
+      }
+      return next;
+    });
+    setCustomFreightInputs((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      for (const [k, v] of Object.entries(baselineFreightMap)) {
+        if (k.startsWith(prefix)) next[k] = v;
+      }
+      return next;
+    });
+    setOptionalFreeShippingByKey((prev) => {
+      const next: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      for (const [k, v] of Object.entries(baselineOptMap)) {
+        if (k.startsWith(prefix)) next[k] = v;
+      }
+      return next;
+    });
+    toast.info("Alterações pendentes descartadas.");
   }
 
   return (
@@ -2828,12 +2917,14 @@ export function PricingCalculatorClient({
             ) : null}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-[70vh] overflow-auto">
             <table className="w-full border-collapse text-left text-sm">
-              <thead>
+              <thead className="sticky top-0 z-20 bg-slate-50 shadow-[inset_0_-1px_0_0_#e2e8f0]">
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-700">
                   {isColVisible("sku") ? (
-                    <th className="px-4 py-3">SKU</th>
+                    <th className="sticky left-0 z-30 border-r border-slate-200 bg-slate-50 px-4 py-3">
+                      SKU
+                    </th>
                   ) : null}
                   {isColVisible("item") ? (
                     <th className="min-w-52 px-4 py-3">ITEM</th>
@@ -2906,7 +2997,7 @@ export function PricingCalculatorClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {paginatedRows.map((row) => {
+                {paginatedRows.map((row, rowIndex) => {
                   const hasSale = row.salePrice > 0;
                   const competitorPrice = row.product.competitorPrice;
                   const minMarginPercent = row.product.minMarginPercent;
@@ -2934,9 +3025,9 @@ export function PricingCalculatorClient({
                         : "bg-emerald-50 text-emerald-700";
 
                   return (
-                    <tr key={row.product.id} className="hover:bg-slate-50/70">
+                    <tr key={row.product.id} className="group hover:bg-slate-50/70">
                       {isColVisible("sku") ? (
-                        <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-700">
+                        <td className="sticky left-0 z-10 border-r border-slate-100 bg-white px-4 py-3 font-mono text-xs font-semibold text-indigo-700 group-hover:bg-slate-50">
                           <span>{row.product.sku}</span>
                           {row.product.ean ? (
                             <span className="mt-0.5 block text-[10px] font-normal text-slate-500">
@@ -3044,6 +3135,7 @@ export function PricingCalculatorClient({
                             </label>
                             <input
                               id={`sale-${row.product.id}`}
+                              data-calc-sale-idx={rowIndex}
                               type="text"
                               inputMode="decimal"
                               value={row.rawSale}
@@ -3053,6 +3145,35 @@ export function PricingCalculatorClient({
                                   [row.key]: e.target.value,
                                 }))
                               }
+                              onKeyDown={(e) => {
+                                if (
+                                  (e.key === "Enter" && !e.shiftKey) ||
+                                  e.key === "ArrowDown"
+                                ) {
+                                  const next =
+                                    document.querySelector<HTMLInputElement>(
+                                      `[data-calc-sale-idx="${rowIndex + 1}"]`
+                                    );
+                                  if (next) {
+                                    e.preventDefault();
+                                    next.focus();
+                                    next.select();
+                                  }
+                                } else if (
+                                  (e.key === "Enter" && e.shiftKey) ||
+                                  e.key === "ArrowUp"
+                                ) {
+                                  const prevInput =
+                                    document.querySelector<HTMLInputElement>(
+                                      `[data-calc-sale-idx="${rowIndex - 1}"]`
+                                    );
+                                  if (prevInput) {
+                                    e.preventDefault();
+                                    prevInput.focus();
+                                    prevInput.select();
+                                  }
+                                }
+                              }}
                               placeholder="0.00"
                               className="h-10 w-28 rounded-lg border border-slate-300 bg-white px-2.5 text-right text-sm font-semibold tabular-nums text-slate-900"
                             />
@@ -3504,8 +3625,50 @@ export function PricingCalculatorClient({
           </code>
           {" • "}
           <code>% LUCRO = (LUCRO LÍQ. ÷ Valor VENDA) × 100</code>
+          {" • "}
+          <span className="text-slate-500">
+            Dica: use{" "}
+            <kbd className="rounded border border-slate-300 bg-white px-1 font-mono text-[10px]">
+              Enter
+            </kbd>{" "}
+            ou{" "}
+            <kbd className="rounded border border-slate-300 bg-white px-1 font-mono text-[10px]">
+              ↓
+            </kbd>{" "}
+            no campo de venda para ir à linha abaixo.
+          </span>
         </div>
       </div>
+
+      {/* Barra flutuante de alterações pendentes */}
+      {canSave && dirtyChangesCount > 0 ? (
+        <div className="sticky bottom-3 z-30 mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-slate-900 px-4 py-3 text-white shadow-xl print:hidden">
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-bold text-slate-950">
+              {dirtyChangesCount}
+            </span>
+            <span>
+              alteração(ões) pendente(s) na calculadora ({activePlatform?.name})
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDiscardChanges}
+              className="rounded-xl border border-white/20 px-3 py-1.5 text-xs font-semibold text-white/90 transition hover:bg-white/10"
+            >
+              Descartar
+            </button>
+            <button
+              type="button"
+              onClick={openSaveModal}
+              className="rounded-xl bg-indigo-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-400"
+            >
+              Salvar agora
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Modal Salvar Tabela de Precificação */}
       <ModalDialog

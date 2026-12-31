@@ -11,6 +11,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { IconHintButton } from "@/components/ui/IconActionButton";
+import { useToast } from "@/components/ui/ToastProvider";
 import {
   calculateBreakEvenAndAbc,
   FIXED_COST_CATEGORIES,
@@ -61,6 +64,7 @@ export function BreakEvenAbcClient({
   canManage,
   initialTablesReady,
 }: BreakEvenAbcClientProps) {
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState<FinanceTab>("equilibrio");
   const [fixedCosts, setFixedCosts] =
     useState<MonthlyFixedCostDTO[]>(initialFixedCosts);
@@ -90,6 +94,10 @@ export function BreakEvenAbcClient({
   const [costNotes, setCostNotes] = useState("");
   const [savingCost, setSavingCost] = useState(false);
   const [savingVolumes, setSavingVolumes] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<MonthlyFixedCostDTO | null>(
+    null
+  );
+  const [deletingCost, setDeletingCost] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -197,9 +205,11 @@ export function BreakEvenAbcClient({
           prev.map((c) => (c.id === editingId ? data.fixedCost : c))
         );
         setFeedback({ type: "success", text: "Custo fixo atualizado!" });
+        toast.success("Custo fixo atualizado!");
       } else {
         setFixedCosts((prev) => [data.fixedCost, ...prev]);
         setFeedback({ type: "success", text: "Custo fixo adicionado!" });
+        toast.success("Custo fixo adicionado!");
       }
       resetCostForm();
     } finally {
@@ -222,15 +232,24 @@ export function BreakEvenAbcClient({
     }
   }
 
-  async function handleDeleteCost(id: number) {
-    if (!canManage) return;
-    const res = await fetch(`/api/finance/fixed-costs/${id}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      setFixedCosts((prev) => prev.filter((c) => c.id !== id));
-      if (editingId === id) resetCostForm();
-      setFeedback({ type: "success", text: "Custo fixo removido." });
+  async function confirmDeleteCost() {
+    if (!canManage || !deleteTarget) return;
+    setDeletingCost(true);
+    try {
+      const res = await fetch(`/api/finance/fixed-costs/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setFixedCosts((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+        if (editingId === deleteTarget.id) resetCostForm();
+        setFeedback({ type: "success", text: "Custo fixo removido." });
+        toast.success(`Custo fixo "${deleteTarget.name}" removido.`);
+      } else {
+        toast.error("Não foi possível remover o custo fixo.");
+      }
+      setDeleteTarget(null);
+    } finally {
+      setDeletingCost(false);
     }
   }
 
@@ -265,9 +284,29 @@ export function BreakEvenAbcClient({
         type: "success",
         text: "Volumes mensais estimados salvos com sucesso!",
       });
+      toast.success("Volumes mensais estimados salvos com sucesso!");
     } finally {
       setSavingVolumes(false);
     }
+  }
+
+  const dirtyVolumesCount = useMemo(() => {
+    let count = 0;
+    for (const row of analysis.rows) {
+      const savedQty = salesEstimates[row.key] ?? 0;
+      const draftQty = effectiveEstimates[row.key] ?? 0;
+      if (savedQty !== draftQty) count += 1;
+    }
+    return count;
+  }, [analysis.rows, salesEstimates, effectiveEstimates]);
+
+  function handleDiscardVolumes() {
+    const reset: Record<string, string> = {};
+    for (const [key, val] of Object.entries(salesEstimates)) {
+      reset[key] = String(val);
+    }
+    setDraftQuantities(reset);
+    toast.info("Alterações de volume descartadas.");
   }
 
   const coverageClamped = Math.min(
@@ -699,22 +738,22 @@ export function BreakEvenAbcClient({
                           {canManage ? (
                             <td className="px-4 py-2.5 text-right">
                               <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
+                                <IconHintButton
                                   onClick={() => startEditCost(item)}
-                                  aria-label={`Editar ${item.name}`}
-                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-indigo-700"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteCost(item.id)}
-                                  aria-label={`Excluir ${item.name}`}
-                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                  hint={`Editar ${item.name}`}
+                                  icon={<Pencil className="h-3.5 w-3.5" aria-hidden="true" />}
+                                  variant="secondary"
+                                  size="sm"
+                                  hintAlign="right"
+                                />
+                                <IconHintButton
+                                  onClick={() => setDeleteTarget(item)}
+                                  hint={`Excluir ${item.name}`}
+                                  icon={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                                  variant="danger"
+                                  size="sm"
+                                  hintAlign="right"
+                                />
                               </div>
                             </td>
                           ) : null}
@@ -917,6 +956,49 @@ export function BreakEvenAbcClient({
           </div>
         </div>
       )}
+
+      {/* Barra flutuante de volumes pendentes na Curva ABC */}
+      {canManage && activeTab === "abc" && dirtyVolumesCount > 0 ? (
+        <div className="sticky bottom-3 z-30 mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-slate-900 px-4 py-3 text-white shadow-xl print:hidden">
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-bold text-slate-950">
+              {dirtyVolumesCount}
+            </span>
+            <span>volume(s) mensal(is) alterado(s) sem salvar</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDiscardVolumes}
+              className="rounded-xl border border-white/20 px-3 py-1.5 text-xs font-semibold text-white/90 transition hover:bg-white/10"
+            >
+              Descartar
+            </button>
+            <button
+              type="button"
+              disabled={savingVolumes}
+              onClick={handleSaveVolumes}
+              className="rounded-xl bg-indigo-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-60"
+            >
+              {savingVolumes ? "Salvando..." : "Salvar volumes"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Excluir custo fixo mensal?"
+        message={
+          deleteTarget
+            ? `Tem certeza que deseja excluir "${deleteTarget.name}" (${formatBrl(deleteTarget.amount)})? O Ponto de Equilíbrio será recalculado automaticamente.`
+            : ""
+        }
+        confirmLabel="Excluir"
+        loading={deletingCost}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={confirmDeleteCost}
+      />
     </div>
   );
 }

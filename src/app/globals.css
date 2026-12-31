@@ -34,9 +34,11 @@ dialog::backdrop {
   outline-offset: 2px;
 }
 
-/* Prevenir zoom automático em iOS e garantir legibilidade em controles de formulário */
-input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
-select,
-textarea {
-  font-size: max(1rem, 1em);
+/* Prevenir zoom automático em iOS/touch mantendo tipografia compacta no desktop */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }

@@ -9,6 +9,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { IconHintButton } from "@/components/ui/IconActionButton";
+import { useToast } from "@/components/ui/ToastProvider";
 import { formatDateTimePtBr } from "@/lib/date-format";
 import {
   buildPriceHistoryChartPoints,
@@ -188,6 +190,7 @@ export function PriceHistoryClient({
   initialProductId,
   initialTableReady,
 }: PriceHistoryClientProps) {
+  const toast = useToast();
   const [entries, setEntries] = useState<PriceCostHistoryDTO[]>(initialEntries);
   const [tableReady, setTableReady] = useState<boolean>(initialTableReady);
   const [selectedProductId, setSelectedProductId] = useState<string>(
@@ -230,6 +233,8 @@ export function PriceHistoryClient({
         if (typeof data.tableReady === "boolean") {
           setTableReady(data.tableReady);
         }
+      } else {
+        toast.error("Não foi possível atualizar o histórico.");
       }
     } finally {
       setLoading(false);
@@ -251,18 +256,19 @@ export function PriceHistoryClient({
           </p>
         </div>
 
-        <button
-          type="button"
+        <IconHintButton
           onClick={() => applyFilters()}
           disabled={loading}
-          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50"
-        >
-          <RefreshCw
-            className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
-            aria-hidden="true"
-          />
-          <span>{loading ? "Atualizando..." : "Atualizar"}</span>
-        </button>
+          hint={loading ? "Atualizando histórico..." : "Atualizar histórico"}
+          icon={
+            <RefreshCw
+              className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+          }
+          variant="indigo"
+          hintAlign="right"
+        />
       </div>
 
       {!tableReady ? (

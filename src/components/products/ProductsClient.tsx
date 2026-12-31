@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Download,
   FileSpreadsheet,
+  History,
   Layers,
   Package,
   Pencil,
@@ -29,6 +30,7 @@ import {
 } from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { SaveButton } from "@/components/ui/SaveButton";
+import { useToast } from "@/components/ui/ToastProvider";
 import { calculateKitTotals, suggestKitSku } from "@/lib/kits";
 import type { ProductDTO } from "@/lib/serializers";
 import {
@@ -88,6 +90,7 @@ interface ProductsClientProps {
   canEdit: boolean;
   canDelete: boolean;
   canImport?: boolean;
+  canViewHistory?: boolean;
 }
 
 interface ProductFormValues {
@@ -248,7 +251,9 @@ export function ProductsClient({
   canEdit,
   canDelete,
   canImport,
+  canViewHistory = false,
 }: ProductsClientProps) {
+  const toast = useToast();
   const allowImport = canImport ?? canCreate;
   const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
   const [searchTerm, setSearchTerm] = useState("");
@@ -591,9 +596,9 @@ export function ProductsClient({
 
       if (!dryRun) {
         await reloadProducts();
-        setImportSuccess(
-          `Importação concluída: ${result.summary.created} criado(s), ${result.summary.updated} atualizado(s).`
-        );
+        const msg = `Importação concluída: ${result.summary.created} criado(s), ${result.summary.updated} atualizado(s).`;
+        setImportSuccess(msg);
+        toast.success(msg);
       }
     } catch {
       setImportError("Erro de comunicação ao enviar a planilha.");
@@ -671,6 +676,11 @@ export function ProductsClient({
 
       await reloadProducts();
       setModalOpen(false);
+      toast.success(
+        editingProduct
+          ? `Produto ${payload.sku} atualizado com sucesso!`
+          : `Produto ${payload.sku} cadastrado com sucesso!`
+      );
     } catch {
       setFormError("Erro de comunicação com o servidor.");
     } finally {
@@ -694,6 +704,7 @@ export function ProductsClient({
       }
 
       await reloadProducts();
+      toast.success(`Produto ${deleteTarget.sku} excluído.`);
       setDeleteTarget(null);
     } catch {
       setDeleteError("Erro de comunicação com o servidor.");
@@ -910,13 +921,15 @@ export function ProductsClient({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-[70vh] overflow-auto">
             <table className="w-full border-collapse text-left text-sm">
-              <thead>
+              <thead className="sticky top-0 z-20 bg-slate-50 shadow-[inset_0_-1px_0_0_#e2e8f0]">
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
                   {isColVisible("id") ? <th className="px-4 py-3">ID</th> : null}
                   {isColVisible("sku") ? (
-                    <th className="px-4 py-3">SKU</th>
+                    <th className="sticky left-0 z-30 border-r border-slate-200 bg-slate-50 px-4 py-3">
+                      SKU
+                    </th>
                   ) : null}
                   {isColVisible("ean") ? (
                     <th className="px-4 py-3">EAN</th>
@@ -967,7 +980,7 @@ export function ProductsClient({
                   {isColVisible("minMarginPercent") ? (
                     <th className="px-4 py-3 text-right">Margem Mín.</th>
                   ) : null}
-                  {canEdit || canDelete ? (
+                  {canEdit || canDelete || canViewHistory ? (
                     <th className="px-4 py-3 text-right">Ações</th>
                   ) : null}
                 </tr>
@@ -985,14 +998,14 @@ export function ProductsClient({
                     0
                   );
                   return (
-                    <tr key={product.id} className="hover:bg-slate-50/70">
+                    <tr key={product.id} className="group hover:bg-slate-50/70">
                       {isColVisible("id") ? (
                         <td className="px-4 py-3 font-mono text-xs text-slate-500">
                           #{product.id}
                         </td>
                       ) : null}
                       {isColVisible("sku") ? (
-                        <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-700">
+                        <td className="sticky left-0 z-10 border-r border-slate-100 bg-white px-4 py-3 font-mono text-xs font-semibold text-indigo-700 group-hover:bg-slate-50">
                           {product.sku}
                         </td>
                       ) : null}
@@ -1169,9 +1182,21 @@ export function ProductsClient({
                             : "—"}
                         </td>
                       ) : null}
-                      {canEdit || canDelete ? (
+                      {canEdit || canDelete || canViewHistory ? (
                         <td className="px-4 py-3 text-right">
                           <div className="inline-flex items-center gap-1.5">
+                            {canViewHistory ? (
+                              <IconHintLink
+                                href={`/precificacao/historico?productId=${product.id}`}
+                                hint={`Histórico de ${product.sku}`}
+                                icon={
+                                  <History className="h-4 w-4" aria-hidden="true" />
+                                }
+                                variant="secondary"
+                                size="sm"
+                                hintAlign="right"
+                              />
+                            ) : null}
                             {canEdit ? (
                               <IconHintButton
                                 onClick={() => openEditModal(product)}
