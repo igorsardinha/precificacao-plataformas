@@ -115,6 +115,13 @@ import {
   formatAiStreamErrorMessage,
 } from "../src/lib/ai-config";
 import { normalizeAiModel } from "../src/lib/system-parameters-shared";
+import {
+  filterManualFaqs,
+  filterManualSections,
+  MANUAL_CATEGORIES,
+  MANUAL_FAQS,
+  MANUAL_SECTIONS,
+} from "../src/lib/manual-content";
 import { buildPrismaDatasourceUrl } from "../src/lib/prisma-url";
 import { buildDeterministicDiagnostics } from "../src/lib/ai-diagnostics";
 import { decryptSecret, encryptSecret } from "../src/lib/crypto-tokens";
@@ -4362,5 +4369,86 @@ describe("Suite 26 — Otimizador de Degraus de Preço e Notificações", () => 
     assert.ok(taxCliffFinding !== undefined);
     assert.equal(taxCliffFinding.href, "/ia?tab=otimizador");
     assert.ok(taxCliffFinding.metricValue?.includes("+"));
+  });
+});
+
+describe("Suite 27 — Manual de Uso", () => {
+  it("possui ao menos 15 guias íntegros com IDs únicos e permissões válidas", () => {
+    assert.ok(MANUAL_SECTIONS.length >= 15);
+    const validCategories = new Set(MANUAL_CATEGORIES.map((c) => c.id));
+    const validPermissions = new Set<string>(ALL_PERMISSION_CODES);
+    const seenIds = new Set<string>();
+
+    for (const section of MANUAL_SECTIONS) {
+      assert.equal(
+        seenIds.has(section.id),
+        false,
+        `ID duplicado no manual: ${section.id}`
+      );
+      seenIds.add(section.id);
+      assert.ok(
+        validCategories.has(section.categoryId),
+        `Categoria inválida em ${section.id}`
+      );
+      assert.ok(
+        section.steps.length >= 2,
+        `Seção ${section.id} deve ter ao menos 2 passos`
+      );
+      assert.ok(
+        section.tips.length >= 1,
+        `Seção ${section.id} deve ter ao menos 1 dica`
+      );
+      for (const perm of section.requiredPermissions) {
+        assert.ok(
+          validPermissions.has(perm),
+          `Permissão inexistente ${perm} em ${section.id}`
+        );
+      }
+    }
+  });
+
+  it("filtra seções por texto sem acento, palavra-chave e categoria", () => {
+    const byAccentless = filterManualSections(MANUAL_SECTIONS, {
+      query: "calculo",
+    });
+    assert.ok(byAccentless.some((s) => s.id === "calculadora"));
+
+    const byPrecificacao = filterManualSections(MANUAL_SECTIONS, {
+      query: "precificacao",
+    });
+    assert.ok(byPrecificacao.some((s) => s.id === "calculadora"));
+
+    const byQrCode = filterManualSections(MANUAL_SECTIONS, {
+      query: "qrcode",
+    });
+    assert.ok(byQrCode.some((s) => s.id === "contagem-mobile"));
+
+    const byCubado = filterManualSections(MANUAL_SECTIONS, {
+      query: "cubado",
+    });
+    assert.ok(byCubado.some((s) => s.id === "parametros"));
+    assert.ok(byCubado.some((s) => s.id === "produtos-kits"));
+
+    const byDegrau = filterManualSections(MANUAL_SECTIONS, {
+      query: "degrau",
+    });
+    assert.ok(byDegrau.some((s) => s.id === "copiloto-ia"));
+
+    const byShopee = filterManualSections(MANUAL_SECTIONS, {
+      query: "shopee",
+    });
+    assert.ok(byShopee.some((s) => s.id === "plataformas-frete-taxas"));
+
+    const onlyCatalog = filterManualSections(MANUAL_SECTIONS, {
+      categoryId: "catalogo",
+    });
+    assert.ok(onlyCatalog.length > 0);
+    assert.ok(onlyCatalog.every((s) => s.categoryId === "catalogo"));
+  });
+
+  it("filtra FAQs sem acento e retorna todas quando a busca está vazia", () => {
+    assert.equal(filterManualFaqs(MANUAL_FAQS, "").length, MANUAL_FAQS.length);
+    const filtered = filterManualFaqs(MANUAL_FAQS, "peso cubado");
+    assert.ok(filtered.some((f) => f.id === "faq-peso-cubado"));
   });
 });

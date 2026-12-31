@@ -6,6 +6,7 @@ import {
   BadgePercent,
   BarChart3,
   Bell,
+  BookOpen,
   Bot,
   Boxes,
   Calculator,
@@ -70,7 +71,8 @@ interface NavItem {
     | "roles"
     | "parameters"
     | "settings"
-    | "audit";
+    | "audit"
+    | "manual";
 }
 
 interface NavGroup {
@@ -217,6 +219,18 @@ const NAV_GROUPS: NavGroup[] = [
       },
     ],
   },
+  {
+    id: "ajuda",
+    label: "Ajuda",
+    items: [
+      {
+        href: "/manual",
+        label: "Manual de Uso",
+        permissions: [],
+        icon: "manual",
+      },
+    ],
+  },
 ];
 
 function NavIcon({ name }: { name: NavItem["icon"] }) {
@@ -255,6 +269,8 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
       return <Palette className="h-4 w-4" aria-hidden="true" />;
     case "audit":
       return <ScrollText className="h-4 w-4" aria-hidden="true" />;
+    case "manual":
+      return <BookOpen className="h-4 w-4" aria-hidden="true" />;
   }
 }
 
@@ -572,6 +588,15 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <Link
+              href="/manual"
+              title="Manual de Uso"
+              aria-label="Abrir Manual de Uso"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-indigo-700"
+            >
+              <BookOpen className="h-4 w-4" aria-hidden="true" />
+            </Link>
+
             <IconHintButton
               onClick={() => setWhatsNewOpen(true)}
               hint={`Novidades da atualização (${LATEST_RELEASE_DATE_LABEL})`}
