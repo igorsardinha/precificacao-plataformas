@@ -121,7 +121,21 @@ import {
   MANUAL_CATEGORIES,
   MANUAL_FAQS,
   MANUAL_SECTIONS,
+  resolveManualSectionForPath,
 } from "../src/lib/manual-content";
+import {
+  buildPriceHistoryChartPoints,
+  buildPriceHistorySummary,
+  computeHistoryDelta,
+} from "../src/lib/price-history";
+import {
+  calculateBreakEvenAndAbc,
+  salesEstimateKey,
+} from "../src/lib/break-even-abc";
+import {
+  monthlyFixedCostCreateSchema,
+  salesEstimatesBatchSchema,
+} from "../src/lib/validators";
 import { buildPrismaDatasourceUrl } from "../src/lib/prisma-url";
 import { buildDeterministicDiagnostics } from "../src/lib/ai-diagnostics";
 import { decryptSecret, encryptSecret } from "../src/lib/crypto-tokens";
@@ -163,8 +177,11 @@ describe("Controle de permissões (RBAC)", () => {
       hasAnyPermission(perms, ["users:delete", "roles:delete"]),
       false
     );
-    assert.equal(ALL_PERMISSION_CODES.length, 51);
+    assert.equal(ALL_PERMISSION_CODES.length, 54);
     assert.ok(ALL_PERMISSION_CODES.includes("reports:view"));
+    assert.ok(ALL_PERMISSION_CODES.includes("history:view"));
+    assert.ok(ALL_PERMISSION_CODES.includes("finance:view"));
+    assert.ok(ALL_PERMISSION_CODES.includes("finance:manage"));
     assert.ok(ALL_PERMISSION_CODES.includes("calculator:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("pricing_tables:create"));
     assert.ok(ALL_PERMISSION_CODES.includes("shipping:manage"));
@@ -4450,5 +4467,297 @@ describe("Suite 27 — Manual de Uso", () => {
     assert.equal(filterManualFaqs(MANUAL_FAQS, "").length, MANUAL_FAQS.length);
     const filtered = filterManualFaqs(MANUAL_FAQS, "peso cubado");
     assert.ok(filtered.some((f) => f.id === "faq-peso-cubado"));
+  });
+});
+
+describe("Suite 28 — Ads (ACOS/ROAS), Histórico, Ponto de Equilíbrio/ABC e Ajuda Contextual", () => {
+  it("calcula Ads, Cupom, ACOS máximo e ROAS mínimo sem alterar o cálculo base quando zerados", () => {
+    const base = calculatePricingRow({
+      costPrice: 30,
+      salePrice: 100,
+      commissionRate: 15,
+      fixedFee: 5,
+      freight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+    // Bruto = 100 - 30 - 20 - 10 = 40; Imposto = 3; Líq = 37
+    assert.equal(base.adsValue, 0);
+    assert.equal(base.couponDiscountValue, 0);
+    assert.equal(base.netProfit, 37);
+    assert.equal(base.maxBreakEvenAcosPercent, 37);
+    assert.equal(base.minBreakEvenRoas, 2.7);
+
+    const withAdsCoupon = calculatePricingRow({
+      costPrice: 30,
+      salePrice: 100,
+      commissionRate: 15,
+      fixedFee: 5,
+      freight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+      adsRatePercent: 8,
+      couponValue: 5,
+      couponType: "fixed",
+    });
+    // Ads = 8, Cupom = 5 -> Bruto = 27 -> Líq = 24 -> antes do Ads = 32 (ACOS Máx 32%, ROAS 3.13x)
+    assert.equal(withAdsCoupon.adsValue, 8);
+    assert.equal(withAdsCoupon.couponDiscountValue, 5);
+    assert.equal(withAdsCoupon.grossProfit, 27);
+    assert.equal(withAdsCoupon.netProfit, 24);
+    assert.equal(withAdsCoupon.maxBreakEvenAcosPercent, 32);
+    assert.equal(withAdsCoupon.minBreakEvenRoas, 3.13);
+
+    const suggested = suggestSalePrice({
+      pricingMode: "margin",
+      costPrice: 30,
+      targetValue: 20,
+      commissionRate: 15,
+      fixedFee: 5,
+      fallbackFreight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+      adsRatePercent: 8,
+      couponValue: 5,
+      couponType: "fixed",
+    });
+    assert.equal(suggested, 92.98);
+    const check = calculatePricingRow({
+      costPrice: 30,
+      salePrice: suggested!,
+      commissionRate: 15,
+      fixedFee: 5,
+      freight: 10,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+      adsRatePercent: 8,
+      couponValue: 5,
+      couponType: "fixed",
+    });
+    assert.ok(Math.abs(check.profitMarginPercent - 20) <= 0.15);
+  });
+
+  it("calcula delta, resumo e pontos de gráfico do Histórico de Custos e Preços", () => {
+    const d1 = computeHistoryDelta(40, 50);
+    assert.equal(d1.deltaValue, 10);
+    assert.equal(d1.deltaPercent, 25);
+
+    const dInit = computeHistoryDelta(null, 35);
+    assert.equal(dInit.deltaValue, null);
+    assert.equal(dInit.deltaPercent, null);
+
+    const entries = [
+      {
+        id: 2,
+        productId: 1,
+        sku: "SKU-H",
+        productName: "Item H",
+        platformId: null,
+        platformName: null,
+        platformColor: null,
+        eventType: "cost_base" as const,
+        previousValue: 40,
+        newValue: 50,
+        deltaValue: 10,
+        deltaPercent: 25,
+        source: "manual",
+        notes: null,
+        userId: null,
+        userName: "Admin",
+        createdAt: "2026-12-10T10:00:00.000Z",
+      },
+      {
+        id: 1,
+        productId: 1,
+        sku: "SKU-H",
+        productName: "Item H",
+        platformId: null,
+        platformName: null,
+        platformColor: null,
+        eventType: "cost_base" as const,
+        previousValue: 50,
+        newValue: 40,
+        deltaValue: -10,
+        deltaPercent: -20,
+        source: "import",
+        notes: null,
+        userId: null,
+        userName: "Admin",
+        createdAt: "2026-12-01T10:00:00.000Z",
+      },
+      {
+        id: 3,
+        productId: 1,
+        sku: "SKU-H",
+        productName: "Item H",
+        platformId: 1,
+        platformName: "Shopee",
+        platformColor: "#ee4d2d",
+        eventType: "sale_price" as const,
+        previousValue: 80,
+        newValue: 89.9,
+        deltaValue: 9.9,
+        deltaPercent: 12.38,
+        source: "calculator",
+        notes: null,
+        userId: null,
+        userName: "Admin",
+        createdAt: "2026-12-15T10:00:00.000Z",
+      },
+    ];
+
+    const summary = buildPriceHistorySummary(entries);
+    assert.equal(summary.totalEvents, 3);
+    assert.equal(summary.costIncreases, 1);
+    assert.equal(summary.costDecreases, 1);
+    assert.equal(summary.priceChanges, 1);
+    assert.equal(summary.costVariationPercent, 25);
+
+    const chart = buildPriceHistoryChartPoints(entries);
+    assert.equal(chart.costPoints.length, 2);
+    assert.equal(chart.costPoints[0].id, 1);
+    assert.equal(chart.costPoints[1].id, 2);
+    assert.equal(chart.salePoints.length, 1);
+  });
+
+  it("calcula Ponto de Equilíbrio, Meta de Lucro, Curva ABC/D e valida schemas financeiros", () => {
+    const fixedCosts = [
+      {
+        id: 1,
+        name: "Aluguel",
+        category: "estrutura" as const,
+        amount: 600,
+        active: true,
+        notes: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: 2,
+        name: "ERP Antigo",
+        category: "sistemas" as const,
+        amount: 200,
+        active: false,
+        notes: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ];
+
+    const mkRow = (
+      productId: number,
+      sku: string,
+      salePrice: number,
+      netProfit: number
+    ) => ({
+      key: `current-1-${productId}`,
+      productId,
+      sku,
+      ean: null,
+      productName: sku,
+      brand: null,
+      category: null,
+      supplier: null,
+      competitorPrice: null,
+      minMarginPercent: null,
+      aboveCompetitor: false,
+      belowMinMargin: false,
+      isKit: false,
+      costSource: "base" as const,
+      platformId: 1,
+      platformName: "Shopee",
+      platformColor: "#ee4d2d",
+      platformLogoDataUrl: null,
+      sourceLabel: "Shopee",
+      pricingTableId: null,
+      costPrice: 30,
+      baseCostPrice: 30,
+      salePrice,
+      feeValue: 10,
+      freightValue: 0,
+      otherAdditionsValue: 0,
+      otherDiscountsValue: 0,
+      grossProfit: netProfit + 3,
+      netProfit,
+      profitMarginPercent: salePrice > 0 ? (netProfit / salePrice) * 100 : 0,
+      markupPercent: 0,
+      markupFactor: 0,
+      status: (netProfit < 0 ? "negative" : "healthy") as "negative" | "healthy",
+    });
+
+    const productRows = [
+      mkRow(1, "SKU-A", 100, 75),
+      mkRow(2, "SKU-B", 100, 18),
+      mkRow(3, "SKU-C", 100, 7),
+      mkRow(4, "SKU-LOSS", 50, -10),
+    ];
+
+    // Modo unit_simulation (sem volumes estimados)
+    const unitSim = calculateBreakEvenAndAbc({
+      fixedCosts,
+      productRows,
+      salesEstimates: {},
+    });
+    assert.equal(unitSim.mode, "unit_simulation");
+    assert.equal(unitSim.totalMonthlyFixedCosts, 600);
+    assert.equal(unitSim.rows.find((r) => r.sku === "SKU-A")?.abcClass, "A");
+    assert.equal(unitSim.rows.find((r) => r.sku === "SKU-B")?.abcClass, "A"); // prevShare 75% < 80%
+    assert.equal(unitSim.rows.find((r) => r.sku === "SKU-C")?.abcClass, "B"); // prevShare 93% < 95%
+    assert.equal(unitSim.rows.find((r) => r.sku === "SKU-LOSS")?.abcClass, "D");
+
+    // Modo estimated_volume
+    const estRes = calculateBreakEvenAndAbc({
+      fixedCosts,
+      productRows,
+      salesEstimates: {
+        [salesEstimateKey(1, 1)]: 10, // lucro 750
+        [salesEstimateKey(2, 1)]: 5, // lucro 90
+        [salesEstimateKey(3, 1)]: 5, // lucro 35
+        [salesEstimateKey(4, 1)]: 2, // lucro -20
+      },
+      desiredMonthlyProfit: 400,
+    });
+    assert.equal(estRes.mode, "estimated_volume");
+    assert.equal(estRes.totalProjectedProfit, 855);
+    assert.equal(estRes.projectedOperatingResult, 255);
+    assert.ok(estRes.breakEvenRevenue !== null && estRes.breakEvenRevenue > 0);
+    assert.ok(estRes.breakEvenUnits !== null && estRes.breakEvenUnits > 0);
+    assert.ok(
+      estRes.targetRevenueWithDesiredProfit !== null &&
+        estRes.targetRevenueWithDesiredProfit > estRes.breakEvenRevenue!
+    );
+
+    const parsedCost = monthlyFixedCostCreateSchema.parse({
+      name: "Aluguel",
+      category: "estrutura",
+      amount: "2500.50",
+    });
+    assert.equal(parsedCost.amount, 2500.5);
+    assert.equal(parsedCost.active, true);
+
+    const parsedBatch = salesEstimatesBatchSchema.parse({
+      items: [{ productId: 1, platformId: 1, monthlyQuantity: 10 }],
+    });
+    assert.equal(parsedBatch.items.length, 1);
+  });
+
+  it("mapeia rotas do sistema para a seção correta de ajuda contextual do Manual", () => {
+    assert.equal(
+      resolveManualSectionForPath("/calculadora")?.id,
+      "calculadora"
+    );
+    assert.equal(
+      resolveManualSectionForPath("/plataformas/12/taxas")?.id,
+      "plataformas-frete-taxas"
+    );
+    assert.equal(
+      resolveManualSectionForPath("/precificacao/historico")?.id,
+      "historico-precos"
+    );
+    assert.equal(
+      resolveManualSectionForPath("/financeiro/ponto-equilibrio")?.id,
+      "ponto-equilibrio-abc"
+    );
+    assert.equal(resolveManualSectionForPath("/manual"), null);
   });
 });

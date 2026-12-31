@@ -292,6 +292,7 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     ],
     tips: [
       "Passe o mouse sobre os botões somente com ícone para ler o hint rápido da ação.",
+      "Ative 'Simulador Ads & Cupom' para informar % de Ads (Shopee Ads / Mercado Ads) e Cupom da Loja — o sistema calcula automaticamente o ACOS Máximo de Equilíbrio e o ROAS Mínimo.",
       "Quando o produto possui Condição Comercial ativa ou é um Kit, o custo exibido já é o Custo Efetivo.",
       "Fique atento aos preços logo acima de R$ 79,00 / R$ 80,00 / R$ 100,00 / R$ 200,00 — confira o Otimizador de Degraus em /ia.",
     ],
@@ -311,6 +312,79 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
       "massa",
       "acrescimo",
       "desconto",
+      "ads",
+      "acos",
+      "roas",
+      "cupom",
+    ],
+  },
+  {
+    id: "historico-precos",
+    categoryId: "precificacao",
+    title: "Histórico de Custos e Preços",
+    shortSummary:
+      "Linha do tempo automática e gráfico de evolução de custos, condições comerciais e preços de venda por SKU.",
+    route: "/precificacao/historico",
+    requiredPermissions: ["history:view"],
+    whenToUse:
+      "Para auditar reajustes de fornecedores, acompanhar quando um preço foi alterado na Calculadora e entender a evolução da margem ao longo dos meses.",
+    steps: [
+      "Selecione um SKU específico para visualizar o gráfico SVG de Custo vs Preço de Venda.",
+      "Filtre por Plataforma, Tipo de Evento (Custo Base, Condição Comercial ou Preço de Venda) e Período.",
+      "Analise a coluna Variação (De → Para em R$ e %) e quem executou cada alteração.",
+    ],
+    tips: [
+      "As alterações feitas no cadastro de produto, importações, condições comerciais e Calculadora são gravadas automaticamente.",
+    ],
+    keywords: [
+      "historico",
+      "evolucao",
+      "grafico",
+      "reajuste",
+      "fornecedor",
+      "linha do tempo",
+      "variacao",
+    ],
+  },
+  {
+    id: "ponto-equilibrio-abc",
+    categoryId: "visao-geral",
+    title: "Ponto de Equilíbrio & Curva ABC de Lucro",
+    shortSummary:
+      "Cruza custos fixos mensais com a margem real dos SKUs para calcular quantas vendas empatam o mês e quais itens geram 80% do lucro.",
+    route: "/financeiro/ponto-equilibrio",
+    requiredPermissions: ["finance:view"],
+    whenToUse:
+      "Para planejar metas mensais de faturamento, controlar despesas fixas da operação e priorizar os produtos Classe A em estoque e mídia.",
+    steps: [
+      "Na aba 'Ponto de Equilíbrio & Custos Fixos', cadastre aluguel, equipe, sistemas e demais custos fixos mensais.",
+      "Use o 'Simulador de Meta de Lucro Mensal' para saber o faturamento e as unidades necessárias para pagar os fixos + atingir a meta.",
+      "Na aba 'Curva ABC de Lucro', informe os volumes mensais estimados por SKU×plataforma e clique em 'Salvar volumes estimados'.",
+      "Filtre por Classe A (até 80% do lucro), B (80–95%), C (últimos 5%) ou D (itens sem lucro ou em prejuízo).",
+    ],
+    formulasOrRules: [
+      {
+        label: "Faturamento de Equilíbrio",
+        detail: "Custos Fixos Mensais ÷ Margem Líquida Ponderada.",
+      },
+      {
+        label: "Classificação Pareto (ABC/D)",
+        detail:
+          "Ordena itens por lucro líquido projetado: A até 80%, B de 80% a 95%, C últimos 5%, D lucro ≤ R$ 0,00.",
+      },
+    ],
+    tips: [
+      "Enquanto nenhum volume estimado for preenchido, o sistema simula automaticamente 1 unidade por anúncio para você já visualizar a Curva ABC.",
+    ],
+    keywords: [
+      "ponto de equilibrio",
+      "break even",
+      "curva abc",
+      "pareto",
+      "custos fixos",
+      "meta de lucro",
+      "financeiro",
+      "faturamento",
     ],
   },
   {
@@ -867,4 +941,72 @@ export function filterManualFaqs(
     const haystack = normalizeSearchText(`${item.question} ${item.answer}`);
     return haystack.includes(needle);
   });
+}
+
+const ROUTE_TO_MANUAL_SECTION: ReadonlyArray<{
+  match: (pathname: string) => boolean;
+  sectionId: string;
+}> = [
+  { match: (p) => p === "/", sectionId: "dashboard" },
+  { match: (p) => p.startsWith("/relatorios"), sectionId: "relatorios" },
+  {
+    match: (p) => p.startsWith("/financeiro/ponto-equilibrio"),
+    sectionId: "ponto-equilibrio-abc",
+  },
+  { match: (p) => p.startsWith("/ia"), sectionId: "copiloto-ia" },
+  { match: (p) => p.startsWith("/calculadora"), sectionId: "calculadora" },
+  {
+    match: (p) => p.startsWith("/precificacao/matriz"),
+    sectionId: "matriz-comparativa",
+  },
+  {
+    match: (p) => p.startsWith("/precificacao/tabelas"),
+    sectionId: "tabelas-criadas",
+  },
+  {
+    match: (p) => p.startsWith("/precificacao/tipos"),
+    sectionId: "tipos-precificacao",
+  },
+  {
+    match: (p) => p.startsWith("/precificacao/historico"),
+    sectionId: "historico-precos",
+  },
+  {
+    match: (p) => p.startsWith("/plataformas"),
+    sectionId: "plataformas-frete-taxas",
+  },
+  {
+    match: (p) => p.startsWith("/produtos/negociacoes"),
+    sectionId: "condicoes-comerciais",
+  },
+  { match: (p) => p.startsWith("/produtos"), sectionId: "produtos-kits" },
+  { match: (p) => p.startsWith("/estoque"), sectionId: "estoque" },
+  {
+    match: (p) => p.startsWith("/integracoes/mercadolivre"),
+    sectionId: "integracao-ml",
+  },
+  {
+    match: (p) => p.startsWith("/usuarios") || p.startsWith("/perfis"),
+    sectionId: "usuarios-perfis",
+  },
+  { match: (p) => p.startsWith("/parametros"), sectionId: "parametros" },
+  { match: (p) => p.startsWith("/configuracoes"), sectionId: "personalizacao" },
+  {
+    match: (p) => p.startsWith("/auditoria"),
+    sectionId: "auditoria-notificacoes",
+  },
+];
+
+export function resolveManualSectionForPath(
+  pathname: string
+): { id: string; title: string } | null {
+  if (!pathname || pathname.startsWith("/manual")) {
+    return null;
+  }
+  const matched = ROUTE_TO_MANUAL_SECTION.find((entry) =>
+    entry.match(pathname)
+  );
+  if (!matched) return null;
+  const section = MANUAL_SECTIONS.find((s) => s.id === matched.sectionId);
+  return section ? { id: section.id, title: section.title } : null;
 }

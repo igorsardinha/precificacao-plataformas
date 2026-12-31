@@ -1193,3 +1193,52 @@ export const stockCountApplySchema = z.object({
     )
     .default([]),
 });
+
+export const FIXED_COST_CATEGORY_VALUES = [
+  "estrutura",
+  "pessoal",
+  "sistemas",
+  "marketing",
+  "operacional",
+  "outros",
+] as const;
+
+export const monthlyFixedCostCreateSchema = z.object({
+  name: z
+    .string({ error: "Informe o nome do custo fixo." })
+    .trim()
+    .min(2, "Nome deve ter ao menos 2 caracteres.")
+    .max(120, "Nome deve ter no máximo 120 caracteres."),
+  category: z.enum(FIXED_COST_CATEGORY_VALUES).default("operacional"),
+  amount: positiveNumber("Valor mensal (R$)").max(
+    10000000,
+    "Valor máximo permitido é R$ 10.000.000,00."
+  ),
+  active: z.boolean().default(true),
+  notes: z
+    .string()
+    .trim()
+    .max(300, "Observações devem ter no máximo 300 caracteres.")
+    .nullable()
+    .optional(),
+});
+
+export const monthlyFixedCostUpdateSchema =
+  monthlyFixedCostCreateSchema.partial();
+
+export const salesEstimatesBatchSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: z.coerce.number().int().positive(),
+        platformId: z.coerce.number().int().positive(),
+        monthlyQuantity: z.coerce
+          .number({ error: "Quantidade inválida." })
+          .int("Informe um número inteiro.")
+          .min(0, "Quantidade não pode ser negativa.")
+          .max(1000000, "Quantidade máxima é 1.000.000."),
+      })
+    )
+    .min(1, "Envie ao menos um item de volume.")
+    .max(2000, "Limite máximo de 2.000 itens por envio."),
+});

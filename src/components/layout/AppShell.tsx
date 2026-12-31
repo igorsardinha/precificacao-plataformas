@@ -13,6 +13,8 @@ import {
   CheckCircle2,
   ChevronDown,
   Columns3,
+  HelpCircle,
+  History,
   Info,
   KeyRound,
   LayoutDashboard,
@@ -29,6 +31,7 @@ import {
   Store,
   Table2,
   Tags,
+  Target,
   Users,
   X,
 } from "lucide-react";
@@ -42,6 +45,7 @@ import {
 import { IconHintButton } from "@/components/ui/IconActionButton";
 import type { AuthUser } from "@/lib/auth";
 import type { BrandingSettingsDTO } from "@/lib/branding";
+import { resolveManualSectionForPath } from "@/lib/manual-content";
 import type { HeaderNotificationItem } from "@/lib/notifications";
 import { hasPermission, type PermissionCode } from "@/lib/permissions";
 import { LATEST_RELEASE_DATE_LABEL } from "@/lib/whats-new";
@@ -57,11 +61,13 @@ interface NavItem {
   icon:
     | "dashboard"
     | "reports"
+    | "finance"
     | "ai"
     | "calculator"
     | "comparison-matrix"
     | "pricing-tables"
     | "pricing-options"
+    | "history"
     | "products"
     | "inventory"
     | "negotiations"
@@ -99,6 +105,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: "reports",
       },
       {
+        href: "/financeiro/ponto-equilibrio",
+        label: "Equilíbrio & Curva ABC",
+        permissions: ["finance:view"],
+        icon: "finance",
+      },
+      {
         href: "/ia",
         label: "Copiloto IA",
         permissions: ["ai:use"],
@@ -134,6 +146,12 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Tipos de Precificação",
         permissions: ["pricing_options:view"],
         icon: "pricing-options",
+      },
+      {
+        href: "/precificacao/historico",
+        label: "Histórico de Preços",
+        permissions: ["history:view"],
+        icon: "history",
       },
       {
         href: "/plataformas",
@@ -239,6 +257,8 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
       return <LayoutDashboard className="h-4 w-4" aria-hidden="true" />;
     case "reports":
       return <BarChart3 className="h-4 w-4" aria-hidden="true" />;
+    case "finance":
+      return <Target className="h-4 w-4" aria-hidden="true" />;
     case "ai":
       return <Bot className="h-4 w-4" aria-hidden="true" />;
     case "calculator":
@@ -249,6 +269,8 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
       return <Table2 className="h-4 w-4" aria-hidden="true" />;
     case "pricing-options":
       return <Tags className="h-4 w-4" aria-hidden="true" />;
+    case "history":
+      return <History className="h-4 w-4" aria-hidden="true" />;
     case "products":
       return <Package className="h-4 w-4" aria-hidden="true" />;
     case "inventory":
@@ -551,6 +573,7 @@ export function AppShell({
   const hasOpportunityNotification = notifications.some(
     (item) => item.severity === "opportunity"
   );
+  const contextualHelp = resolveManualSectionForPath(pathname);
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -588,6 +611,17 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {contextualHelp ? (
+              <Link
+                href={`/manual#secao-${contextualHelp.id}`}
+                title={`Ajuda desta tela: ${contextualHelp.title}`}
+                aria-label={`Ajuda sobre ${contextualHelp.title}`}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50/70 text-indigo-700 transition hover:bg-indigo-100"
+              >
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            ) : null}
+
             <Link
               href="/manual"
               title="Manual de Uso"

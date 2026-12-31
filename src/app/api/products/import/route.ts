@@ -4,6 +4,10 @@ import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { bulkUpdateProducts, chunkArray } from "@/lib/db-batch";
 import { hasPermission } from "@/lib/permissions";
+import {
+  recordPriceCostHistoryEntries,
+  type RecordPriceHistoryInput,
+} from "@/lib/price-history-server";
 import { prisma } from "@/lib/prisma";
 import { parseProductSpreadsheet } from "@/lib/product-import";
 
@@ -86,15 +90,17 @@ export async function POST(request: Request) {
     }
 
     const existingProducts = await prisma.product.findMany({
-      select: { id: true, sku: true, name: true },
+      select: { id: true, sku: true, name: true, costPrice: true },
     });
 
     const productBySku = new Map<
       string,
-      { id: number; sku: string; name: string }
+      { id: number; sku: string; name: string; costPrice: unknown }
     >();
+    const existingCostById = new Map<number, number>();
     for (const p of existingProducts) {
       productBySku.set(p.sku.trim().toLowerCase(), p);
+      existingCostById.set(p.id, Number(p.costPrice));
     }
 
     const seenSkus = new Set<string>();
@@ -236,6 +242,8 @@ export async function POST(request: Request) {
 
     let created = 0;
     let updated = 0;
+    let toUpdate: AnalyzedProductImportRow[] = [];
+    let toCreate: AnalyzedProductImportRow[] = [];
 
     if (!dryRun) {
       const actionable = analyzedRows.filter(
@@ -243,10 +251,10 @@ export async function POST(request: Request) {
           (r.status === "create" || r.status === "update") && r.weight !== null
       );
 
-      const toUpdate = actionable.filter(
+      toUpdate = actionable.filter(
         (r) => r.status === "update" && r.existingProductId !== null
       );
-      const toCreate = actionable.filter((r) => r.status === "create");
+      toCreate = actionable.filter((r) => r.status === "create");
 
       await prisma.$transaction(
         async (tx) => {
@@ -299,6 +307,44 @@ export async function POST(request: Request) {
     }
 
     if (!dryRun && (created > 0 || updated > 0)) {
+      const historyEntries: RecordPriceHistoryInput[] = [];
+      for (const item of toUpdate) {
+        const prevCost = existingCostById.get(item.existingProductId!) ?? null;
+        if (prevCost !== null && Math.abs(item.costPrice - prevCost) >= 0.005) {
+          historyEntries.push({
+            productId: item.existingProductId!,
+            eventType: "cost_base",
+            previousValue: prevCost,
+            newValue: item.costPrice,
+            source: "import",
+            userId: auth.user.id,
+            userName: auth.user.name,
+          });
+        }
+      }
+      if (toCreate.length > 0) {
+        const createdRows = await prisma.product.findMany({
+          where: { sku: { in: toCreate.map((item) => item.sku) } },
+          select: { id: true, costPrice: true },
+        });
+        for (const row of createdRows) {
+          if (Number(row.costPrice) > 0) {
+            historyEntries.push({
+              productId: row.id,
+              eventType: "cost_base",
+              previousValue: null,
+              newValue: Number(row.costPrice),
+              source: "import",
+              userId: auth.user.id,
+              userName: auth.user.name,
+            });
+          }
+        }
+      }
+      if (historyEntries.length > 0) {
+        await recordPriceCostHistoryEntries(historyEntries);
+      }
+
       await recordAuditLog({
         userId: auth.user.id,
         userName: auth.user.name,

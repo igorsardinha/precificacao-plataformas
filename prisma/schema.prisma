@@ -92,6 +92,8 @@ model Product {
   stockMovements      StockMovement[]
   stockCountItems     StockCountItem[]
   marketplaceListings ProductMarketplaceListing[]
+  priceCostHistories  PriceCostHistory[]
+  salesEstimates      ProductSalesEstimate[]
   createdAt           DateTime                    @default(now())
   updatedAt           DateTime               @updatedAt
 
@@ -149,6 +151,8 @@ model Platform {
   productPrices          ProductPlatformPrice[]
   pricingTables          PricingTable[]
   marketplaceConnections MarketplaceConnection[]
+  priceCostHistories     PriceCostHistory[]
+  salesEstimates         ProductSalesEstimate[]
   createdAt              DateTime               @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -555,4 +559,53 @@ model ProductMarketplaceListing {
   @@unique([connectionId, externalItemId, variationId])
   @@index([productId])
   @@index([connectionId, status])
+}
+
+model PriceCostHistory {
+  id            Int       @id @default(autoincrement())
+  productId     Int
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  platformId    Int?
+  platform      Platform? @relation(fields: [platformId], references: [id], onDelete: SetNull)
+  eventType     String
+  previousValue Decimal?  @db.Decimal(10, 2)
+  newValue      Decimal   @db.Decimal(10, 2)
+  deltaValue    Decimal?  @db.Decimal(10, 2)
+  deltaPercent  Decimal?  @db.Decimal(8, 2)
+  source        String    @default("manual")
+  notes         String?
+  userId        String?
+  userName      String?
+  createdAt     DateTime  @default(now())
+
+  @@index([productId, createdAt])
+  @@index([productId, eventType, createdAt])
+  @@index([platformId, createdAt])
+  @@index([createdAt])
+}
+
+model MonthlyFixedCost {
+  id        Int      @id @default(autoincrement())
+  name      String
+  category  String   @default("operacional")
+  amount    Decimal  @db.Decimal(10, 2)
+  active    Boolean  @default(true)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active, category])
+}
+
+model ProductSalesEstimate {
+  id              Int      @id @default(autoincrement())
+  productId       Int
+  product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  platformId      Int
+  platform        Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  monthlyQuantity Int      @default(0)
+  updatedAt       DateTime @updatedAt
+
+  @@unique([productId, platformId])
+  @@index([platformId])
 }

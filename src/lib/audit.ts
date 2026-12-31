@@ -28,7 +28,8 @@ export type AuditEntity =
   | "maintenance"
   | "inventory"
   | "ai"
-  | "integration";
+  | "integration"
+  | "finance";
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   CREATE: "Criação",
@@ -59,6 +60,7 @@ export const AUDIT_ENTITY_LABELS: Record<AuditEntity, string> = {
   inventory: "Estoque",
   ai: "Inteligência Artificial",
   integration: "Integrações",
+  finance: "Financeiro",
 };
 
 const SENSITIVE_KEYS = new Set([

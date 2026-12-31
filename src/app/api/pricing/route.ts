@@ -3,6 +3,7 @@ import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { syncProductPlatformPricesBatch } from "@/lib/db-batch";
+import { recordPriceCostHistoryEntries } from "@/lib/price-history-server";
 import { prisma } from "@/lib/prisma";
 import { serializeProductPlatformPrice } from "@/lib/serializers";
 import { pricingSaveBatchSchema } from "@/lib/validators";
@@ -86,6 +87,17 @@ export async function POST(request: Request) {
       );
     }
 
+    const previousPriceRows = await prisma.productPlatformPrice.findMany({
+      where: {
+        platformId: data.platformId,
+        productId: { in: data.items.map((item) => item.productId) },
+      },
+      select: { productId: true, salePrice: true },
+    });
+    const prevPriceByProductId = new Map<number, number>(
+      previousPriceRows.map((row) => [row.productId, Number(row.salePrice)])
+    );
+
     await prisma.$transaction(
       async (tx) => {
         await syncProductPlatformPricesBatch(tx, {
@@ -96,6 +108,21 @@ export async function POST(request: Request) {
         });
       },
       { timeout: 30000 }
+    );
+
+    await recordPriceCostHistoryEntries(
+      data.items
+        .filter((item) => item.salePrice > 0)
+        .map((item) => ({
+          productId: item.productId,
+          platformId: data.platformId,
+          eventType: "sale_price" as const,
+          previousValue: prevPriceByProductId.get(item.productId) ?? null,
+          newValue: item.salePrice,
+          source: "calculator",
+          userId: auth.user.id,
+          userName: auth.user.name,
+        }))
     );
 
     const saved = await prisma.productPlatformPrice.findMany({

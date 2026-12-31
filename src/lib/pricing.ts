@@ -29,6 +29,9 @@ export interface PricingCalculationInput {
   otherAdditionsType?: AdjustmentMode;
   otherDiscounts?: number;
   otherDiscountsType?: AdjustmentMode;
+  adsRatePercent?: number;
+  couponValue?: number;
+  couponType?: AdjustmentMode;
 }
 
 export interface PricingCalculationResult {
@@ -38,12 +41,16 @@ export interface PricingCalculationResult {
   freightValue: number;
   otherAdditionsValue: number;
   otherDiscountsValue: number;
+  adsValue: number;
+  couponDiscountValue: number;
   grossProfit: number;
   taxOnCostValue: number;
   netProfit: number;
   profitMarginPercent: number;
   markupPercent: number;
   markupFactor: number;
+  maxBreakEvenAcosPercent: number;
+  minBreakEvenRoas: number | null;
 }
 
 export interface SuggestSalePriceBaseInput {
@@ -57,6 +64,9 @@ export interface SuggestSalePriceBaseInput {
   otherAdditionsType?: AdjustmentMode;
   otherDiscounts?: number;
   otherDiscountsType?: AdjustmentMode;
+  adsRatePercent?: number;
+  couponValue?: number;
+  couponType?: AdjustmentMode;
   fallbackFreight?: number;
   roundingMode?: PriceRoundingMode;
   volumetricConfig?: VolumetricConfig;
@@ -172,6 +182,19 @@ export function calculatePricingRow(
     input.otherDiscounts,
     input.otherDiscountsType ?? "fixed"
   );
+  const adsRatePercent = Math.max(
+    0,
+    Math.min(100, Number(input.adsRatePercent) || 0)
+  );
+  const adsValue =
+    salePrice > 0 && adsRatePercent > 0
+      ? round2(salePrice * (adsRatePercent / 100))
+      : 0;
+  const couponDiscountValue = resolveAdjustmentAmount(
+    salePrice,
+    input.couponValue,
+    input.couponType ?? "fixed"
+  );
 
   const grossProfit = round2(
     salePrice -
@@ -179,7 +202,9 @@ export function calculatePricingRow(
       feeValue -
       freightValue -
       otherAdditionsValue -
-      otherDiscountsValue
+      otherDiscountsValue -
+      adsValue -
+      couponDiscountValue
   );
   const taxBaseMode = input.taxBaseMode ?? "cost";
   const taxOnCostValue =
@@ -195,6 +220,13 @@ export function calculatePricingRow(
     costPrice > 0 && salePrice > 0 ? round2((netProfit / costPrice) * 100) : 0;
   const markupFactor =
     costPrice > 0 && salePrice > 0 ? round2(salePrice / costPrice) : 0;
+  const netProfitBeforeAds = round2(netProfit + adsValue);
+  const maxBreakEvenAcosPercent =
+    salePrice > 0 && netProfitBeforeAds > 0
+      ? round2((netProfitBeforeAds / salePrice) * 100)
+      : 0;
+  const minBreakEvenRoas =
+    maxBreakEvenAcosPercent > 0 ? round2(100 / maxBreakEvenAcosPercent) : null;
 
   return {
     costPrice,
@@ -203,12 +235,16 @@ export function calculatePricingRow(
     freightValue,
     otherAdditionsValue,
     otherDiscountsValue,
+    adsValue,
+    couponDiscountValue,
     grossProfit,
     taxOnCostValue,
     netProfit,
     profitMarginPercent,
     markupPercent,
     markupFactor,
+    maxBreakEvenAcosPercent,
+    minBreakEvenRoas,
   };
 }
 
@@ -244,12 +280,19 @@ export function suggestSalePrice(
   const addMode = input.otherAdditionsType ?? "fixed";
   const discAmt = Math.max(0, Number(input.otherDiscounts) || 0);
   const discMode = input.otherDiscountsType ?? "fixed";
+  const adsRate = Math.max(0, Math.min(100, Number(input.adsRatePercent) || 0));
+  const couponAmt = Math.max(0, Number(input.couponValue) || 0);
+  const couponMode = input.couponType ?? "fixed";
 
   const extraPercentRate =
     (addMode === "percent" ? addAmt : 0) +
-    (discMode === "percent" ? discAmt : 0);
+    (discMode === "percent" ? discAmt : 0) +
+    adsRate +
+    (couponMode === "percent" ? couponAmt : 0);
   const extraFixedValue =
-    (addMode === "fixed" ? addAmt : 0) + (discMode === "fixed" ? discAmt : 0);
+    (addMode === "fixed" ? addAmt : 0) +
+    (discMode === "fixed" ? discAmt : 0) +
+    (couponMode === "fixed" ? couponAmt : 0);
 
   const taxBaseMode = input.taxBaseMode ?? "cost";
   const taxPercentOnCost = taxBaseMode === "cost" ? taxRateOnCost : 0;

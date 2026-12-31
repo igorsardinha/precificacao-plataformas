@@ -8,6 +8,7 @@ export interface PermissionDefinition {
 export type PermissionModule =
   | "Dashboard"
   | "Relatórios"
+  | "Financeiro"
   | "Calculadora"
   | "Tabelas de Precificação"
   | "Tipos de Precificação"
@@ -43,6 +44,27 @@ export const PERMISSION_CATALOG = [
     name: "Exportar Relatórios",
     module: "Relatórios",
     description: "Exportar relatórios gerenciais consolidados em Excel (.xlsx).",
+  },
+  {
+    code: "history:view",
+    name: "Visualizar Histórico de Custos e Preços",
+    module: "Relatórios",
+    description:
+      "Consultar linha do tempo e gráficos de variação de custo e preço por SKU.",
+  },
+  {
+    code: "finance:view",
+    name: "Visualizar Ponto de Equilíbrio e Curva ABC",
+    module: "Financeiro",
+    description:
+      "Acessar custos fixos, meta mensal de lucro, ponto de equilíbrio e Curva ABC de lucro.",
+  },
+  {
+    code: "finance:manage",
+    name: "Gerenciar Custos Fixos e Volumes Mensais",
+    module: "Financeiro",
+    description:
+      "Cadastrar/editar/excluir custos fixos mensais e salvar volumes estimados de venda.",
   },
   {
     code: "calculator:view",

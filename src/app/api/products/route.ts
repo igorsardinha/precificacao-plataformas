@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
+import { recordPriceCostHistoryEntries } from "@/lib/price-history-server";
 import { prisma } from "@/lib/prisma";
 import { PRODUCT_FULL_INCLUDE } from "@/lib/product-queries";
 import { serializeProduct } from "@/lib/serializers";
@@ -178,6 +179,20 @@ export async function POST(request: Request) {
       },
       include: PRODUCT_FULL_INCLUDE,
     });
+
+    if (Number(product.costPrice) > 0) {
+      await recordPriceCostHistoryEntries([
+        {
+          productId: product.id,
+          eventType: "cost_base",
+          previousValue: null,
+          newValue: Number(product.costPrice),
+          source: "manual",
+          userId: auth.user.id,
+          userName: auth.user.name,
+        },
+      ]);
+    }
 
     await recordAuditLog({
       userId: auth.user.id,

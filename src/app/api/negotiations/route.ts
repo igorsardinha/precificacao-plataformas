@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
+import { recordPriceCostHistoryEntries } from "@/lib/price-history-server";
 import { prisma } from "@/lib/prisma";
 import { serializeSpecialNegotiation } from "@/lib/serializers";
 import { specialNegotiationCreateSchema } from "@/lib/validators";
@@ -99,6 +100,22 @@ export async function POST(request: Request) {
         },
       });
     });
+
+    await recordPriceCostHistoryEntries([
+      {
+        productId: created.productId,
+        eventType: "negotiation",
+        previousValue:
+          created.product.costPrice !== undefined
+            ? Number(created.product.costPrice)
+            : null,
+        newValue: Number(created.purchasePrice),
+        source: "negotiation",
+        notes: created.supplier ?? null,
+        userId: auth.user.id,
+        userName: auth.user.name,
+      },
+    ]);
 
     await recordAuditLog({
       userId: auth.user.id,

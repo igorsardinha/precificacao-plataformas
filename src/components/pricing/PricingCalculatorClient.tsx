@@ -81,6 +81,8 @@ type CalculatorColumnId =
   | "freight"
   | "otherAdditions"
   | "otherDiscounts"
+  | "adsCoupon"
+  | "breakEvenAcos"
   | "taxOnCost"
   | "grossProfit"
   | "netProfit"
@@ -100,6 +102,8 @@ const CALCULATOR_TABLE_COLUMNS: readonly ColumnDefinition<CalculatorColumnId>[] 
     { id: "freight", label: "FRETE", defaultVisible: true },
     { id: "otherAdditions", label: "OUTROS ACRÉSC.", defaultVisible: true },
     { id: "otherDiscounts", label: "OUTROS DESC.", defaultVisible: true },
+    { id: "adsCoupon", label: "ADS / CUPOM", defaultVisible: true },
+    { id: "breakEvenAcos", label: "ACOS MÁX. / ROAS", defaultVisible: false },
     { id: "taxOnCost", label: "Imposto s/ Custo", defaultVisible: false },
     {
       id: "grossProfit",
@@ -269,6 +273,13 @@ export function PricingCalculatorClient({
         ? String(matchedInitialTable.defaultOtherDiscounts)
         : "0"
     );
+
+  // Simulador de Ads (ACOS / ROAS) e Cupom da Loja
+  const [enableAdsCampaign, setEnableAdsCampaign] = useState<boolean>(false);
+  const [defaultAdsRateInput, setDefaultAdsRateInput] = useState<string>("0");
+  const [adsRateByKey, setAdsRateByKey] = useState<Record<string, string>>({});
+  const [couponType, setCouponType] = useState<AdjustmentMode>("fixed");
+  const [defaultCouponInput, setDefaultCouponInput] = useState<string>("0");
 
   // Mapa editável por "platformId:productId"
   const [salePriceInputs, setSalePriceInputs] = useState<
@@ -576,6 +587,11 @@ export function PricingCalculatorClient({
     0,
     parseDecimal(defaultOtherDiscountsInput)
   );
+  const defaultAdsRate = Math.max(
+    0,
+    Math.min(100, parseDecimal(defaultAdsRateInput))
+  );
+  const defaultCouponValue = Math.max(0, parseDecimal(defaultCouponInput));
 
   function handleChangePlatform(nextPlatformId: number) {
     const nextPlatform = platforms.find((p) => p.id === nextPlatformId);
@@ -952,6 +968,14 @@ export function PricingCalculatorClient({
           : defaultOtherDiscounts
         : 0;
 
+      const rawAdsRate = adsRateByKey[key] ?? "";
+      const effectiveAdsRate = enableAdsCampaign
+        ? rawAdsRate.trim() !== ""
+          ? Math.max(0, Math.min(100, parseDecimal(rawAdsRate)))
+          : defaultAdsRate
+        : 0;
+      const effectiveCouponValue = enableAdsCampaign ? defaultCouponValue : 0;
+
       const feeLookup: FeeLookupResult | null =
         activeFeeTableInput && salePrice > 0
           ? resolveFeeForPrice(activeFeeTableInput, salePrice, {
@@ -973,6 +997,9 @@ export function PricingCalculatorClient({
         otherAdditionsType,
         otherDiscounts: effectiveOtherDiscount,
         otherDiscountsType,
+        adsRatePercent: effectiveAdsRate,
+        couponValue: effectiveCouponValue,
+        couponType,
       });
 
       return {
@@ -982,6 +1009,8 @@ export function PricingCalculatorClient({
         rawCustomFreight: rawCustomFreight ?? "",
         rawOtherAddition,
         rawOtherDiscount,
+        rawAdsRate,
+        effectiveAdsRate,
         consideredWeight,
         freightHint,
         cappedByHalfPrice,
@@ -1000,6 +1029,7 @@ export function PricingCalculatorClient({
     optionalFreeShippingByKey,
     otherAdditionsByKey,
     otherDiscountsByKey,
+    adsRateByKey,
     activeShippingTable,
     effectiveStandardTable,
     optionalFreeShippingTable,
@@ -1014,6 +1044,10 @@ export function PricingCalculatorClient({
     enableOtherDiscounts,
     otherDiscountsType,
     defaultOtherDiscounts,
+    enableAdsCampaign,
+    defaultAdsRate,
+    defaultCouponValue,
+    couponType,
     effectiveVolumetricInfo.useVolumetricWeight,
     effectiveVolumetricInfo.volumetricDivisor,
     systemParameters.useVolumetricWeight,
@@ -1072,6 +1106,13 @@ export function PricingCalculatorClient({
         ? Math.max(0, parseDecimal(rawOtherDiscount))
         : defaultOtherDiscounts
       : 0;
+    const rawAdsRate = adsRateByKey[key] ?? "";
+    const effectiveAdsRate = enableAdsCampaign
+      ? rawAdsRate.trim() !== ""
+        ? Math.max(0, Math.min(100, parseDecimal(rawAdsRate)))
+        : defaultAdsRate
+      : 0;
+    const effectiveCouponValue = enableAdsCampaign ? defaultCouponValue : 0;
 
     return suggestSalePrice({
       pricingMode,
@@ -1086,6 +1127,9 @@ export function PricingCalculatorClient({
       otherAdditionsType,
       otherDiscounts: effectiveOtherDiscount,
       otherDiscountsType,
+      adsRatePercent: effectiveAdsRate,
+      couponValue: effectiveCouponValue,
+      couponType,
       fallbackFreight: defaultFreight,
       roundingMode: systemParameters.priceRoundingMode,
       volumetricConfig,
@@ -2309,8 +2353,8 @@ export function PricingCalculatorClient({
           </div>
         </div>
 
-        {/* Opções ativáveis: Outros acréscimos e Outros descontos */}
-        <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
+        {/* Opções ativáveis: Outros acréscimos, Outros descontos e Simulador Ads & Cupom */}
+        <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-3">
           <div
             className={`rounded-xl border p-3.5 transition ${
               enableOtherAdditions
@@ -2437,6 +2481,87 @@ export function PricingCalculatorClient({
                 <span className="text-[11px] text-slate-500">
                   Padrão (ajustável por produto)
                 </span>
+              </div>
+            ) : null}
+          </div>
+
+          <div
+            className={`rounded-xl border p-3.5 transition ${
+              enableAdsCampaign
+                ? "border-indigo-200 bg-indigo-50/40"
+                : "border-slate-200 bg-slate-50/60"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="toggle-ads-campaign"
+                className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-slate-800"
+              >
+                <input
+                  id="toggle-ads-campaign"
+                  type="checkbox"
+                  checked={enableAdsCampaign}
+                  onChange={(e) => setEnableAdsCampaign(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 accent-indigo-600"
+                />
+                <span>Simulador Ads &amp; Cupom</span>
+              </label>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  enableAdsCampaign
+                    ? "bg-indigo-100 text-indigo-800"
+                    : "bg-slate-200/80 text-slate-600"
+                }`}
+              >
+                {enableAdsCampaign ? "Ativado" : "Inativo"}
+              </span>
+            </div>
+
+            {enableAdsCampaign ? (
+              <div className="mt-3 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    htmlFor="default-ads-rate"
+                    className="text-[11px] font-medium text-slate-700"
+                  >
+                    Ads / ACOS (%)
+                  </label>
+                  <input
+                    id="default-ads-rate"
+                    type="text"
+                    inputMode="decimal"
+                    value={defaultAdsRateInput}
+                    onChange={(e) => setDefaultAdsRateInput(e.target.value)}
+                    placeholder="0"
+                    className="h-9 w-20 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs font-medium tabular-nums text-slate-900"
+                  />
+                  <select
+                    aria-label="Unidade do cupom da loja"
+                    value={couponType}
+                    onChange={(e) =>
+                      setCouponType(
+                        e.target.value === "percent" ? "percent" : "fixed"
+                      )
+                    }
+                    className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800"
+                  >
+                    <option value="fixed">Cupom (R$)</option>
+                    <option value="percent">Cupom (%)</option>
+                  </select>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    aria-label="Valor do cupom da loja"
+                    value={defaultCouponInput}
+                    onChange={(e) => setDefaultCouponInput(e.target.value)}
+                    placeholder="0"
+                    className="h-9 w-20 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs font-medium tabular-nums text-slate-900"
+                  />
+                </div>
+                <p className="text-[10px] leading-snug text-indigo-800">
+                  Exibe automaticamente o <strong>ACOS Máx.</strong> e o{" "}
+                  <strong>ROAS Mín.</strong> para não entrar no prejuízo.
+                </p>
               </div>
             ) : null}
           </div>
@@ -2664,6 +2789,9 @@ export function PricingCalculatorClient({
                   if (col.id === "otherDiscounts" && !enableOtherDiscounts) {
                     return false;
                   }
+                  if (col.id === "adsCoupon" && !enableAdsCampaign) {
+                    return false;
+                  }
                   return true;
                 })}
                 visibleSet={visibleColumns}
@@ -2739,6 +2867,16 @@ export function PricingCalculatorClient({
                   {enableOtherDiscounts && isColVisible("otherDiscounts") ? (
                     <th className="min-w-32 px-4 py-3 text-right">
                       OUTROS DESC.
+                    </th>
+                  ) : null}
+                  {enableAdsCampaign && isColVisible("adsCoupon") ? (
+                    <th className="min-w-32 px-4 py-3 text-right">
+                      ADS / CUPOM
+                    </th>
+                  ) : null}
+                  {enableAdsCampaign || isColVisible("breakEvenAcos") ? (
+                    <th className="min-w-32 px-4 py-3 text-right">
+                      ACOS MÁX. / ROAS
                     </th>
                   ) : null}
                   {isColVisible("taxOnCost") ? (
@@ -3135,6 +3273,82 @@ export function PricingCalculatorClient({
                         </td>
                       ) : null}
 
+                      {enableAdsCampaign && isColVisible("adsCoupon") ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <div className="inline-flex flex-col items-end">
+                            <label
+                              htmlFor={`ads-${row.product.id}`}
+                              className="sr-only"
+                            >
+                              Percentual de Ads para {row.product.sku}
+                            </label>
+                            <div className="inline-flex items-center gap-1">
+                              <input
+                                id={`ads-${row.product.id}`}
+                                type="text"
+                                inputMode="decimal"
+                                value={row.rawAdsRate}
+                                onChange={(e) =>
+                                  setAdsRateByKey((prev) => ({
+                                    ...prev,
+                                    [row.key]: e.target.value,
+                                  }))
+                                }
+                                placeholder={defaultAdsRate.toFixed(1)}
+                                className="h-9 w-16 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs tabular-nums text-slate-800"
+                              />
+                              <span className="text-[11px] text-slate-500">
+                                %
+                              </span>
+                            </div>
+                            {hasSale ? (
+                              <span className="mt-0.5 text-[10px] text-slate-500">
+                                Ads {formatCurrency(row.adsValue)}
+                                {row.couponDiscountValue > 0
+                                  ? ` · Cup. ${formatCurrency(row.couponDiscountValue)}`
+                                  : ""}
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                      ) : null}
+
+                      {enableAdsCampaign || isColVisible("breakEvenAcos") ? (
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {hasSale ? (
+                            <div className="inline-flex flex-col items-end">
+                              <span
+                                className={`text-xs font-bold ${
+                                  row.maxBreakEvenAcosPercent <= 0
+                                    ? "text-rose-600"
+                                    : enableAdsCampaign &&
+                                        row.effectiveAdsRate >
+                                          row.maxBreakEvenAcosPercent + 0.01
+                                      ? "text-rose-600"
+                                      : "text-indigo-700"
+                                }`}
+                              >
+                                {row.maxBreakEvenAcosPercent.toFixed(1)}%
+                              </span>
+                              <span className="text-[10px] text-slate-500">
+                                {row.minBreakEvenRoas !== null
+                                  ? `ROAS ≥ ${row.minBreakEvenRoas.toFixed(2)}x`
+                                  : "Sem folga"}
+                              </span>
+                              {enableAdsCampaign &&
+                              row.effectiveAdsRate >
+                                row.maxBreakEvenAcosPercent + 0.01 ? (
+                                <span className="mt-0.5 text-[10px] font-semibold text-rose-600">
+                                  Ads acima do equilíbrio
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      ) : null}
+
                       {isColVisible("taxOnCost") ? (
                         <td className="px-4 py-3 text-right tabular-nums text-slate-700">
                           {hasSale ? formatCurrency(row.taxOnCostValue) : "—"}
@@ -3280,6 +3494,7 @@ export function PricingCalculatorClient({
             L. BRUTO (Pre impostos) = Valor VENDA - CUSTO - TAXA - FRETE
             {enableOtherAdditions ? " - OUTROS ACRÉSC." : ""}
             {enableOtherDiscounts ? " - OUTROS DESC." : ""}
+            {enableAdsCampaign ? " - ADS - CUPOM" : ""}
           </code>
           {" • "}
           <code>

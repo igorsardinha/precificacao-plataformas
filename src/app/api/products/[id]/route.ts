@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
+import { recordPriceCostHistoryEntries } from "@/lib/price-history-server";
 import { prisma } from "@/lib/prisma";
 import { serializeProduct } from "@/lib/serializers";
 import { productUpdateSchema } from "@/lib/validators";
@@ -179,6 +180,23 @@ export async function PATCH(request: Request, context: RouteContext) {
         include: PRODUCT_INCLUDE,
       });
     });
+
+    if (
+      data.costPrice !== undefined &&
+      Math.abs(Number(updated.costPrice) - Number(existing.costPrice)) >= 0.005
+    ) {
+      await recordPriceCostHistoryEntries([
+        {
+          productId: updated.id,
+          eventType: "cost_base",
+          previousValue: Number(existing.costPrice),
+          newValue: Number(updated.costPrice),
+          source: "manual",
+          userId: auth.user.id,
+          userName: auth.user.name,
+        },
+      ]);
+    }
 
     await recordAuditLog({
       userId: auth.user.id,
