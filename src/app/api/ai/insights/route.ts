@@ -58,6 +58,7 @@ export async function POST(request: Request) {
 
         const llm = await generateText({
           model: resolveLanguageModel(sysParams.aiModel),
+          maxRetries: 1,
           system:
             "Você é um consultor financeiro de e-commerce brasileiro. Resuma o diagnóstico em português (pt-BR) em até 4 tópicos curtos e acionáveis, sem inventar números além dos fornecidos.",
           prompt: `Dados atuais da operação:\n${JSON.stringify(promptData)}`,

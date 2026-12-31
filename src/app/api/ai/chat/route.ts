@@ -10,7 +10,11 @@ import {
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  compactPlatformMetricsForAi,
+  compactPriceCliffOpportunitiesForAi,
+  compactProductRowsForAi,
   detectAiProvider,
+  formatAiStreamErrorMessage,
   resolveAiModelId,
   resolveLanguageModel,
 } from "@/lib/ai-config";
@@ -85,24 +89,54 @@ export async function POST(request: Request) {
       request,
     });
 
+    const recentMessages = messages.slice(-12);
+
     const result = streamText({
       model: resolveLanguageModel(sysParams.aiModel),
       system: systemPrompt,
-      messages: await convertToModelMessages(messages),
+      messages: await convertToModelMessages(recentMessages),
+      maxRetries: 1,
       stopWhen: isStepCount(5),
       tools: {
         get_executive_summary: tool({
           description:
             "Retorna KPIs gerais da operação, métricas por plataforma e diagnósticos atuais de margem, concorrência e estoque.",
           inputSchema: z.object({}),
-          execute: async () => ({
-            summary: report.summary,
-            platformMetrics: report.platformMetrics,
-            priceCliffSummary: summarizePriceCliffOpportunities(
+          execute: async () => {
+            const cliffSummary = summarizePriceCliffOpportunities(
               priceCliffOpportunities
-            ),
-            diagnostics,
-          }),
+            );
+            return {
+              summary: report.summary,
+              platformMetrics: compactPlatformMetricsForAi(
+                report.platformMetrics
+              ),
+              priceCliffSummary: {
+                totalCount: cliffSummary.totalCount,
+                lowerPriceCount: cliffSummary.lowerPriceCount,
+                raisePriceCount: cliffSummary.raisePriceCount,
+                totalPotentialGainPerUnit:
+                  cliffSummary.totalPotentialGainPerUnit,
+                bestOpportunity: cliffSummary.bestOpportunity
+                  ? compactPriceCliffOpportunitiesForAi([
+                      cliffSummary.bestOpportunity,
+                    ])[0]
+                  : null,
+              },
+              diagnostics: {
+                score: diagnostics.score,
+                summaryText: diagnostics.summaryText,
+                counts: diagnostics.counts,
+                findings: diagnostics.findings.map((f) => ({
+                  severity: f.severity,
+                  category: f.category,
+                  title: f.title,
+                  description: f.description,
+                  metricValue: f.metricValue,
+                })),
+              },
+            };
+          },
         }),
 
         analyze_price_cliff_opportunities: tool({
@@ -119,7 +153,7 @@ export async function POST(request: Request) {
               .describe(
                 "all = todos, lower_price = vender mais barato e lucrar mais, raise_price = subir levemente para sair de faixa ruim"
               ),
-            limit: z.number().int().min(1).max(30).default(15),
+            limit: z.number().int().min(1).max(20).default(10),
           }),
           execute: async ({ platformName, direction, limit }) => {
             const pFilter = platformName?.trim().toLowerCase() ?? "";
@@ -136,9 +170,18 @@ export async function POST(request: Request) {
               return true;
             });
 
+            const cliffSummary = summarizePriceCliffOpportunities(filtered);
             return {
-              summary: summarizePriceCliffOpportunities(filtered),
-              opportunities: filtered.slice(0, limit),
+              summary: {
+                totalCount: cliffSummary.totalCount,
+                lowerPriceCount: cliffSummary.lowerPriceCount,
+                raisePriceCount: cliffSummary.raisePriceCount,
+                totalPotentialGainPerUnit:
+                  cliffSummary.totalPotentialGainPerUnit,
+              },
+              opportunities: compactPriceCliffOpportunitiesForAi(
+                filtered.slice(0, limit)
+              ),
             };
           },
         }),
@@ -152,7 +195,7 @@ export async function POST(request: Request) {
               .enum(["all", "negative", "low", "healthy"])
               .default("all"),
             platformName: z.string().optional(),
-            limit: z.number().int().min(1).max(30).default(12),
+            limit: z.number().int().min(1).max(20).default(10),
           }),
           execute: async ({ query, status, platformName, limit }) => {
             const q = query?.trim().toLowerCase() ?? "";
@@ -197,7 +240,7 @@ export async function POST(request: Request) {
               : [];
 
             return {
-              pricedMatches: matchedRows,
+              pricedMatches: compactProductRowsForAi(matchedRows),
               catalogMatches,
             };
           },
@@ -365,7 +408,17 @@ export async function POST(request: Request) {
             return {
               enabled: true,
               criticalCount: critical.length,
-              items: critical.slice(0, 25),
+              items: critical.slice(0, 20).map((s) => ({
+                sku: s.sku,
+                name: s.name,
+                isKit: s.isKit,
+                onHand: s.onHand,
+                reserved: s.reserved,
+                available: s.available,
+                minStock: s.minStock,
+                status: s.status,
+                limitingComponentSku: s.limitingComponentSku,
+              })),
             };
           },
         }),
@@ -373,7 +426,10 @@ export async function POST(request: Request) {
     });
 
     return createUIMessageStreamResponse({
-      stream: toUIMessageStream({ stream: result.stream }),
+      stream: toUIMessageStream({
+        stream: result.stream,
+        onError: formatAiStreamErrorMessage,
+      }),
     });
   } catch (error) {
     return handleApiError(

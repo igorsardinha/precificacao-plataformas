@@ -78,9 +78,19 @@ export const AI_MODEL_OPTIONS: Array<{
     description: "Rápido e econômico para consultas, simulações e análises.",
   },
   {
-    value: "google/gemini-3-flash",
-    label: "Google Gemini 3 Flash",
-    description: "Nova geração Flash com raciocínio aprimorado.",
+    value: "google/gemini-2.5-flash-lite",
+    label: "Google Gemini 2.5 Flash-Lite (Maior cota gratuita)",
+    description: "Ideal para uso frequente no plano gratuito com menor consumo.",
+  },
+  {
+    value: "google/gemini-3-flash-preview",
+    label: "Google Gemini 3 Flash Preview",
+    description: "Nova geração Flash (preview) com raciocínio aprimorado.",
+  },
+  {
+    value: "google/gemini-2.5-pro",
+    label: "Google Gemini 2.5 Pro",
+    description: "Maior profundidade analítica para diagnósticos complexos.",
   },
   {
     value: "openai/gpt-5.4-mini",
@@ -222,10 +232,17 @@ export function normalizeVolumetricMode(raw?: string | null): VolumetricMode {
 
 const VALID_AI_MODELS = new Set(AI_MODEL_OPTIONS.map((item) => item.value));
 
+const LEGACY_AI_MODEL_ALIASES: Record<string, string> = {
+  "google/gemini-3-flash": "google/gemini-3-flash-preview",
+};
+
 export function normalizeAiModel(raw?: string | null): string {
   const trimmed = raw?.trim();
-  if (trimmed && VALID_AI_MODELS.has(trimmed)) {
-    return trimmed;
+  if (trimmed) {
+    const resolved = LEGACY_AI_MODEL_ALIASES[trimmed] ?? trimmed;
+    if (VALID_AI_MODELS.has(resolved)) {
+      return resolved;
+    }
   }
   return DEFAULT_SYSTEM_PARAMETERS.aiModel;
 }

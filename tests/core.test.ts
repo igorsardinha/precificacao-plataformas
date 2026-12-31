@@ -108,9 +108,13 @@ import {
   matchScannedBarcodeToProduct,
 } from "../src/lib/stock-count";
 import {
+  compactPlatformMetricsForAi,
+  compactProductRowsForAi,
   detectAiProvider,
   extractGoogleModelName,
+  formatAiStreamErrorMessage,
 } from "../src/lib/ai-config";
+import { normalizeAiModel } from "../src/lib/system-parameters-shared";
 import { buildPrismaDatasourceUrl } from "../src/lib/prisma-url";
 import { buildDeterministicDiagnostics } from "../src/lib/ai-diagnostics";
 import { decryptSecret, encryptSecret } from "../src/lib/crypto-tokens";
@@ -3433,8 +3437,100 @@ describe("Gestão de Estoque, Diagnóstico IA e Integração Mercado Livre", () 
     assert.equal(unconfigured.configured, false);
     assert.equal(unconfigured.provider, "none");
 
-    assert.equal(extractGoogleModelName("google/gemini-3-flash"), "gemini-3-flash");
+    assert.equal(
+      normalizeAiModel("google/gemini-3-flash"),
+      "google/gemini-3-flash-preview"
+    );
+    assert.equal(
+      extractGoogleModelName("google/gemini-3-flash"),
+      "gemini-3-flash-preview"
+    );
+    assert.equal(
+      extractGoogleModelName("google/gemini-2.5-flash-lite"),
+      "gemini-2.5-flash-lite"
+    );
     assert.equal(extractGoogleModelName("openai/gpt-5.4"), "gemini-2.5-flash");
+
+    // Compactadores de IA devem remover qualquer imagem base64 (platformLogoDataUrl)
+    const fakeLogo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA...";
+    const compactMetrics = compactPlatformMetricsForAi([
+      {
+        platformId: 1,
+        platformName: "Shopee",
+        platformColor: "#ee4d2d",
+        platformLogoDataUrl: fakeLogo,
+        active: true,
+        commissionRate: 20,
+        fixedFee: 4.5,
+        shippingTableCount: 0,
+        pricedCount: 1,
+        unpricedCount: 0,
+        averageSalePrice: 80,
+        averageCost: 30,
+        averageFee: 20.5,
+        averageFreight: 0,
+        averageGrossProfit: 29.5,
+        averageNetProfit: 26.5,
+        averageMarginPercent: 33.1,
+        minMarginPercent: 33.1,
+        maxMarginPercent: 33.1,
+        negativeProfitCount: 0,
+        lowMarginCount: 0,
+        healthyCount: 1,
+      },
+    ]);
+    assert.equal(JSON.stringify(compactMetrics).includes("data:image"), false);
+
+    const compactRows = compactProductRowsForAi([
+      {
+        key: "current-1-1",
+        productId: 1,
+        sku: "SKU-1",
+        ean: null,
+        productName: "Produto",
+        brand: null,
+        category: null,
+        supplier: null,
+        competitorPrice: null,
+        minMarginPercent: null,
+        aboveCompetitor: false,
+        belowMinMargin: false,
+        isKit: false,
+        costSource: "base",
+        platformId: 1,
+        platformName: "Shopee",
+        platformColor: "#ee4d2d",
+        platformLogoDataUrl: fakeLogo,
+        sourceLabel: "Shopee",
+        pricingTableId: null,
+        costPrice: 30,
+        baseCostPrice: 30,
+        salePrice: 80,
+        feeValue: 20.5,
+        freightValue: 0,
+        otherAdditionsValue: 0,
+        otherDiscountsValue: 0,
+        grossProfit: 29.5,
+        netProfit: 26.5,
+        profitMarginPercent: 33.1,
+        markupPercent: 88.3,
+        markupFactor: 2.67,
+        status: "healthy",
+      },
+    ]);
+    assert.equal(JSON.stringify(compactRows).includes("data:image"), false);
+
+    // Tradução amigável de erros de cota e modelo inválido
+    const quotaMsg = formatAiStreamErrorMessage(
+      new Error("You exceeded your current quota (429 RESOURCE_EXHAUSTED)")
+    );
+    assert.ok(quotaMsg.includes("40 segundos"));
+    assert.ok(quotaMsg.includes("Gemini 2.5 Flash-Lite"));
+
+    const notFoundMsg = formatAiStreamErrorMessage(
+      new Error("models/gemini-3-flash is not found for API version v1beta")
+    );
+    assert.ok(notFoundMsg.includes("Gemini 2.5 Flash"));
   });
 
   it("limita pool do Prisma em produção/serverless preservando URLs Accelerate e explicitamente configuradas", () => {
