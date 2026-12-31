@@ -7,7 +7,11 @@ import { loadAiOperationalContext } from "@/lib/ai-data-server";
 import { getCurrentUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 
-export default async function CopilotoIaPage() {
+export default async function CopilotoIaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) return null;
 
@@ -19,6 +23,14 @@ export default async function CopilotoIaPage() {
       />
     );
   }
+
+  const { tab } = await searchParams;
+  const initialTab =
+    tab === "otimizador"
+      ? "otimizador"
+      : tab === "diagnostico"
+        ? "diagnostico"
+        : "chat";
 
   const context = await loadAiOperationalContext();
   if (!context.sysParams.enableAiCopilot) {
@@ -55,7 +67,9 @@ export default async function CopilotoIaPage() {
       providerLabel={providerStatus.label}
       aiModel={resolveAiModelId(context.sysParams.aiModel)}
       enableInventoryManagement={context.sysParams.enableInventoryManagement}
+      initialTab={initialTab}
       initialDiagnostics={context.diagnostics}
+      initialPriceCliffOpportunities={context.priceCliffOpportunities}
     />
   );
 }

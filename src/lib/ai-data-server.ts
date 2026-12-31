@@ -1,6 +1,7 @@
 import { buildDeterministicDiagnostics } from "./ai-diagnostics";
 import { loadInventorySnapshot } from "./inventory-server";
 import { buildManagerReport } from "./manager-reports";
+import { findPriceCliffOpportunities } from "./price-cliff-optimizer";
 import { prisma } from "./prisma";
 import {
   serializeFeeTable,
@@ -117,6 +118,15 @@ export async function loadAiOperationalContext() {
   const pricingTables = pricingTablesRaw.map(serializePricingTable);
   const negotiations = negotiationsRaw.map(serializeSpecialNegotiation);
 
+  const volumetricConfig = {
+    useVolumetricWeight: sysParams.useVolumetricWeight,
+    volumetricDivisor: sysParams.volumetricDivisor,
+  };
+  const freeShippingOverrides = {
+    mandatoryThreshold: sysParams.freeShippingMandatoryThreshold,
+    minCost: sysParams.freeShippingMinCost,
+  };
+
   const report = buildManagerReport({
     products,
     platforms,
@@ -127,20 +137,26 @@ export async function loadAiOperationalContext() {
     expiringDaysWindow: sysParams.negotiationExpiryWarningDays,
     defaultTaxRateOnCost: sysParams.defaultTaxRateOnCost,
     taxBaseMode: sysParams.taxBaseMode,
-    volumetricConfig: {
-      useVolumetricWeight: sysParams.useVolumetricWeight,
-      volumetricDivisor: sysParams.volumetricDivisor,
-    },
-    freeShippingOverrides: {
-      mandatoryThreshold: sysParams.freeShippingMandatoryThreshold,
-      minCost: sysParams.freeShippingMinCost,
-    },
+    volumetricConfig,
+    freeShippingOverrides,
+  });
+
+  const priceCliffOpportunities = findPriceCliffOpportunities({
+    products,
+    platforms,
+    savedPrices,
+    pricingTables,
+    defaultTaxRateOnCost: sysParams.defaultTaxRateOnCost,
+    taxBaseMode: sysParams.taxBaseMode,
+    volumetricConfig,
+    freeShippingOverrides,
   });
 
   const stockSummaries = inventorySnapshot?.summaries ?? [];
   const diagnostics = buildDeterministicDiagnostics({
     report,
     stockSummaries,
+    priceCliffOpportunities,
     enableInventoryManagement: sysParams.enableInventoryManagement,
   });
 
@@ -152,6 +168,7 @@ export async function loadAiOperationalContext() {
     pricingTables,
     negotiations,
     stockSummaries,
+    priceCliffOpportunities,
     report,
     diagnostics,
   };

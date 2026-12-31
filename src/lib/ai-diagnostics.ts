@@ -1,5 +1,9 @@
 import type { ProductStockSummaryDTO } from "./inventory";
 import type { ManagerReportData } from "./manager-reports";
+import {
+  summarizePriceCliffOpportunities,
+  type PriceCliffOpportunity,
+} from "./price-cliff-optimizer";
 
 export type AiFindingSeverity = "critical" | "warning" | "opportunity";
 
@@ -40,9 +44,15 @@ function formatBrl(value: number): string {
 export function buildDeterministicDiagnostics(input: {
   report: ManagerReportData;
   stockSummaries?: readonly ProductStockSummaryDTO[];
+  priceCliffOpportunities?: readonly PriceCliffOpportunity[];
   enableInventoryManagement: boolean;
 }): DeterministicDiagnosticsResult {
-  const { report, stockSummaries = [], enableInventoryManagement } = input;
+  const {
+    report,
+    stockSummaries = [],
+    priceCliffOpportunities = [],
+    enableInventoryManagement,
+  } = input;
   const findings: AiDiagnosticFinding[] = [];
 
   // 1. Prejuízos reais (Lucro Líq < 0)
@@ -96,26 +106,28 @@ export function buildDeterministicDiagnostics(input: {
     });
   }
 
-  // 4. Zona crítica de degrau de taxa/frete (ex.: R$ 79,00..82,50 no ML/Shopee ou R$ 50,00..52,00 no TikTok)
-  const cliffCandidates = report.productRows.filter((r) => {
-    const p = r.salePrice;
-    const isShopeeOrMlStep = p >= 79 && p <= 83;
-    const isShopee100Step = p >= 100 && p <= 104;
-    const isTiktok50Step = p >= 49 && p <= 52;
-    return isShopeeOrMlStep || isShopee100Step || isTiktok50Step;
-  });
+  // 4. Oportunidades reais em degraus de taxa ou frete (Shopee, ML, TikTok etc.)
+  if (priceCliffOpportunities.length > 0) {
+    const cliffSummary = summarizePriceCliffOpportunities(
+      priceCliffOpportunities
+    );
+    const best = cliffSummary.bestOpportunity!;
+    const title =
+      cliffSummary.lowerPriceCount > 0 && cliffSummary.raisePriceCount === 0
+        ? `${cliffSummary.lowerPriceCount} produto(s) lucram mais vendendo mais barato`
+        : cliffSummary.raisePriceCount > 0 && cliffSummary.lowerPriceCount === 0
+          ? `${cliffSummary.raisePriceCount} oportunidade(s) de lucro subindo preço em degrau`
+          : `${cliffSummary.totalCount} oportunidade(s) em degraus de taxa/frete`;
 
-  if (cliffCandidates.length > 0) {
-    const ex = cliffCandidates[0];
     findings.push({
       id: "diag-tax-cliff",
       severity: "opportunity",
       category: "tax_cliff",
-      title: `${cliffCandidates.length} preço(s) perto de degrau de taxa ou frete`,
-      description: `${ex.sku} em ${ex.platformName} está em ${formatBrl(ex.salePrice)}, próximo a faixas de salto de frete grátis/taxa fixa. Testar 1–3 reais abaixo ou acima pode elevar o lucro líquido.`,
-      metricValue: formatBrl(ex.salePrice),
-      href: "/calculadora",
-      actionLabel: "Simular na Calculadora",
+      title,
+      description: `Melhor caso: ${best.sku} (${best.platformName}) de ${formatBrl(best.currentPrice)} → ${formatBrl(best.suggestedPrice)}. ${best.reason}`,
+      metricValue: `+${formatBrl(best.netProfitGain)}/un`,
+      href: "/ia?tab=otimizador",
+      actionLabel: "Abrir Otimizador de Degraus",
     });
   }
 

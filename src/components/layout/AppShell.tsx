@@ -529,6 +529,12 @@ export function AppShell({
   const hasCriticalNotification = notifications.some(
     (item) => item.severity === "critical"
   );
+  const hasWarningNotification = notifications.some(
+    (item) => item.severity === "warning"
+  );
+  const hasOpportunityNotification = notifications.some(
+    (item) => item.severity === "opportunity"
+  );
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -596,7 +602,13 @@ export function AppShell({
                 {notifications.length > 0 ? (
                   <span
                     className={`absolute -top-1 -right-1 inline-flex min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ${
-                      hasCriticalNotification ? "bg-rose-600" : "bg-amber-500"
+                      hasCriticalNotification
+                        ? "bg-rose-600"
+                        : hasWarningNotification
+                          ? "bg-amber-500"
+                          : hasOpportunityNotification
+                            ? "bg-indigo-600"
+                            : "bg-sky-600"
                     }`}
                   >
                     {notifications.length}
@@ -645,7 +657,11 @@ export function AppShell({
                           <Link
                             href={item.href}
                             onClick={() => setNotificationsOpen(false)}
-                            className="flex items-start gap-2.5 rounded-xl border border-slate-100 p-2.5 transition hover:border-slate-200 hover:bg-slate-50"
+                            className={`flex items-start gap-2.5 rounded-xl border p-2.5 transition ${
+                              item.severity === "opportunity"
+                                ? "border-indigo-100 bg-indigo-50/40 hover:border-indigo-200 hover:bg-indigo-50/80"
+                                : "border-slate-100 hover:border-slate-200 hover:bg-slate-50"
+                            }`}
                           >
                             {item.severity === "critical" ? (
                               <AlertTriangle
@@ -657,6 +673,11 @@ export function AppShell({
                                 className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
                                 aria-hidden="true"
                               />
+                            ) : item.severity === "opportunity" ? (
+                              <Sparkles
+                                className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600"
+                                aria-hidden="true"
+                              />
                             ) : (
                               <Info
                                 className="mt-0.5 h-4 w-4 shrink-0 text-sky-600"
@@ -664,9 +685,16 @@ export function AppShell({
                               />
                             )}
                             <div className="min-w-0">
-                              <p className="text-xs font-semibold text-slate-900">
-                                {item.title}
-                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-xs font-semibold text-slate-900">
+                                  {item.title}
+                                </p>
+                                {item.severity === "opportunity" ? (
+                                  <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-indigo-700">
+                                    IA
+                                  </span>
+                                ) : null}
+                              </div>
                               <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
                                 {item.description}
                               </p>

@@ -19,6 +19,7 @@ import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
 import { resolveFeeForPrice } from "@/lib/fees";
+import { summarizePriceCliffOpportunities } from "@/lib/price-cliff-optimizer";
 import { calculatePricingRow, suggestSalePrice } from "@/lib/pricing";
 import { resolvePlatformShippingCost } from "@/lib/shipping";
 
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
       platforms,
       report,
       stockSummaries,
+      priceCliffOpportunities,
       diagnostics,
     } = context;
 
@@ -96,8 +98,49 @@ export async function POST(request: Request) {
           execute: async () => ({
             summary: report.summary,
             platformMetrics: report.platformMetrics,
+            priceCliffSummary: summarizePriceCliffOpportunities(
+              priceCliffOpportunities
+            ),
             diagnostics,
           }),
+        }),
+
+        analyze_price_cliff_opportunities: tool({
+          description:
+            "Retorna automaticamente produtos onde vender um pouco mais barato ou mais caro aumenta o lucro líquido em R$ por causa de degraus reais nas tabelas de taxas (Shopee, TikTok etc.) ou frete (Mercado Livre).",
+          inputSchema: z.object({
+            platformName: z
+              .string()
+              .optional()
+              .describe("Filtra pelo nome da plataforma (ex.: Shopee, Mercado Livre)"),
+            direction: z
+              .enum(["all", "lower_price", "raise_price"])
+              .default("all")
+              .describe(
+                "all = todos, lower_price = vender mais barato e lucrar mais, raise_price = subir levemente para sair de faixa ruim"
+              ),
+            limit: z.number().int().min(1).max(30).default(15),
+          }),
+          execute: async ({ platformName, direction, limit }) => {
+            const pFilter = platformName?.trim().toLowerCase() ?? "";
+            const filtered = priceCliffOpportunities.filter((opp) => {
+              if (direction !== "all" && opp.direction !== direction) {
+                return false;
+              }
+              if (
+                pFilter &&
+                !opp.platformName.toLowerCase().includes(pFilter)
+              ) {
+                return false;
+              }
+              return true;
+            });
+
+            return {
+              summary: summarizePriceCliffOpportunities(filtered),
+              opportunities: filtered.slice(0, limit),
+            };
+          },
         }),
 
         search_products_and_margins: tool({

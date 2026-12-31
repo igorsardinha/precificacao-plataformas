@@ -1,13 +1,28 @@
 import type { AuthUser } from "./auth";
 import { hasPermission } from "./permissions";
+import {
+  findPriceCliffOpportunities,
+  formatPriceCliffNotificationDescription,
+  summarizePriceCliffOpportunities,
+} from "./price-cliff-optimizer";
 import { calculatePricingRow } from "./pricing";
 import { evaluatePricingTableStaleness } from "./pricing-table-health";
 import { prisma } from "./prisma";
 import { loadSerializedProductsMap } from "./product-queries";
-import { serializePricingTable } from "./serializers";
+import {
+  serializeFeeTable,
+  serializePlatform,
+  serializePricingTable,
+  serializeProductPlatformPrice,
+  serializeShippingTable,
+} from "./serializers";
 import { getSystemParameters } from "./system-parameters";
 
-export type NotificationSeverity = "critical" | "warning" | "info";
+export type NotificationSeverity =
+  | "critical"
+  | "warning"
+  | "opportunity"
+  | "info";
 
 export interface HeaderNotificationItem {
   id: string;
@@ -27,6 +42,11 @@ export interface HeaderNotificationsInput {
   stalePricingTablesCount?: number;
   lowStockProductsCount?: number;
   expiringDaysWindow?: number;
+  priceCliffOpportunitiesCount?: number;
+  priceCliffLowerCount?: number;
+  priceCliffRaiseCount?: number;
+  priceCliffBestSummary?: string | null;
+  priceCliffHref?: string;
 }
 
 export function buildHeaderNotifications(
@@ -106,6 +126,29 @@ export function buildHeaderNotifications(
     });
   }
 
+  const priceCliffCount = input.priceCliffOpportunitiesCount ?? 0;
+  if (priceCliffCount > 0) {
+    const lowerCount = input.priceCliffLowerCount ?? 0;
+    const raiseCount = input.priceCliffRaiseCount ?? 0;
+    const title =
+      lowerCount > 0 && raiseCount === 0
+        ? `${lowerCount} produto(s) lucram mais vendendo mais barato`
+        : raiseCount > 0 && lowerCount === 0
+          ? `${raiseCount} oportunidade(s) de lucro subindo preço em degrau`
+          : `${priceCliffCount} oportunidade(s) de lucro em degrau de preço`;
+
+    items.push({
+      id: "price-cliff-opportunities",
+      severity: "opportunity",
+      title,
+      description:
+        input.priceCliffBestSummary ??
+        "Ajustes próximos a faixas de taxa ou frete aumentam o lucro líquido por unidade.",
+      href: input.priceCliffHref ?? "/ia?tab=otimizador",
+      count: priceCliffCount,
+    });
+  }
+
   if (input.productsWithoutCostCount > 0) {
     items.push({
       id: "products-without-cost",
@@ -121,7 +164,8 @@ export function buildHeaderNotifications(
   const order: Record<NotificationSeverity, number> = {
     critical: 0,
     warning: 1,
-    info: 2,
+    opportunity: 2,
+    info: 3,
   };
 
   return items.sort((a, b) => order[a.severity] - order[b.severity]);
@@ -146,6 +190,12 @@ export async function getHeaderNotificationsForUser(
       hasPermission(user.permissions, "pricing_tables:view") &&
       canViewProducts &&
       canViewPlatforms;
+    const canViewCalculator = hasPermission(user.permissions, "calculator:view");
+    const canUseAi = hasPermission(user.permissions, "ai:use");
+    const canComputePriceCliffs =
+      canViewProducts &&
+      canViewPlatforms &&
+      (canUseAi || canViewCalculator || canViewReports || canViewTables);
 
     const sysParams = await getSystemParameters();
     const canViewInventory =
@@ -163,9 +213,10 @@ export async function getHeaderNotificationsForUser(
       expiredNegotiationsCount,
       expiringSoonNegotiationsCount,
       productsWithoutCostCount,
-      savedPricesForLossCheck,
+      savedPricesRaw,
       pricingTablesRaw,
       productsMap,
+      platformsRaw,
       stockBalancesRaw,
     ] = await Promise.all([
       canViewNegotiations
@@ -192,12 +243,10 @@ export async function getHeaderNotificationsForUser(
             },
           })
         : Promise.resolve(0),
-      canViewReports
+      canViewReports || canComputePriceCliffs
         ? prisma.productPlatformPrice.findMany({
             where: { salePrice: { gt: 0 } },
-            select: {
-              salePrice: true,
-              customFreight: true,
+            include: {
               product: { select: { costPrice: true } },
               platform: { select: { commissionRate: true, fixedFee: true } },
               feeTable: {
@@ -226,7 +275,32 @@ export async function getHeaderNotificationsForUser(
             },
           })
         : Promise.resolve([]),
-      canViewTables ? loadSerializedProductsMap() : Promise.resolve(new Map()),
+      canViewTables || canComputePriceCliffs
+        ? loadSerializedProductsMap()
+        : Promise.resolve(new Map()),
+      canComputePriceCliffs
+        ? prisma.platform.findMany({
+            orderBy: [{ active: "desc" }, { name: "asc" }],
+            include: {
+              shippingTables: {
+                where: { active: true },
+                orderBy: { id: "asc" },
+                include: {
+                  rules: {
+                    orderBy: [{ weightMinKg: "asc" }, { priceMin: "asc" }],
+                  },
+                },
+              },
+              feeTables: {
+                where: { active: true },
+                orderBy: { id: "asc" },
+                include: {
+                  rules: { orderBy: { priceMin: "asc" } },
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
       canViewInventory
         ? prisma.stockBalance.findMany({
             select: {
@@ -240,60 +314,67 @@ export async function getHeaderNotificationsForUser(
     ]);
 
     let lossPricesCount = 0;
-    for (const row of savedPricesForLossCheck) {
-      const feeTable = row.feeTable
-        ? {
-            meta: {
-              id: row.feeTable.id,
-              name: row.feeTable.name,
-              sellerType: row.feeTable.sellerType,
-              extraPercentRate: Number(row.feeTable.extraPercentRate),
-              extraPercentMaxCap:
-                row.feeTable.extraPercentMaxCap !== null
-                  ? Number(row.feeTable.extraPercentMaxCap)
-                  : null,
-              fixedFeeHalfPriceBelow:
-                row.feeTable.fixedFeeHalfPriceBelow !== null
-                  ? Number(row.feeTable.fixedFeeHalfPriceBelow)
-                  : null,
-            },
-            rules: row.feeTable.rules.map((rule) => ({
-              id: rule.id,
-              priceMin: Number(rule.priceMin),
-              priceMax: rule.priceMax !== null ? Number(rule.priceMax) : null,
-              commissionRate: Number(rule.commissionRate),
-              fixedFee: Number(rule.fixedFee),
-            })),
-          }
-        : null;
+    if (canViewReports) {
+      for (const row of savedPricesRaw) {
+        const feeTable = row.feeTable
+          ? {
+              meta: {
+                id: row.feeTable.id,
+                name: row.feeTable.name,
+                sellerType: row.feeTable.sellerType,
+                extraPercentRate: Number(row.feeTable.extraPercentRate),
+                extraPercentMaxCap:
+                  row.feeTable.extraPercentMaxCap !== null
+                    ? Number(row.feeTable.extraPercentMaxCap)
+                    : null,
+                fixedFeeHalfPriceBelow:
+                  row.feeTable.fixedFeeHalfPriceBelow !== null
+                    ? Number(row.feeTable.fixedFeeHalfPriceBelow)
+                    : null,
+              },
+              rules: row.feeTable.rules.map((rule) => ({
+                id: rule.id,
+                priceMin: Number(rule.priceMin),
+                priceMax: rule.priceMax !== null ? Number(rule.priceMax) : null,
+                commissionRate: Number(rule.commissionRate),
+                fixedFee: Number(rule.fixedFee),
+              })),
+            }
+          : null;
 
-      const calc = calculatePricingRow({
-        costPrice: Number(row.product.costPrice),
-        salePrice: Number(row.salePrice),
-        commissionRate: Number(row.platform.commissionRate),
-        fixedFee: Number(row.platform.fixedFee),
-        feeTable,
-        freight: Number(row.customFreight ?? 0),
-        taxRateOnCost: sysParams.defaultTaxRateOnCost,
-        taxBaseMode: sysParams.taxBaseMode,
-      });
-      if (calc.netProfit < 0) {
-        lossPricesCount += 1;
+        const calc = calculatePricingRow({
+          costPrice: Number(row.product.costPrice),
+          salePrice: Number(row.salePrice),
+          commissionRate: Number(row.platform.commissionRate),
+          fixedFee: Number(row.platform.fixedFee),
+          feeTable,
+          freight: Number(row.customFreight ?? 0),
+          taxRateOnCost: sysParams.defaultTaxRateOnCost,
+          taxBaseMode: sysParams.taxBaseMode,
+        });
+        if (calc.netProfit < 0) {
+          lossPricesCount += 1;
+        }
       }
     }
 
+    const volumetricConfig = {
+      useVolumetricWeight: sysParams.useVolumetricWeight,
+      volumetricDivisor: sysParams.volumetricDivisor,
+    };
+    const freeShippingOverrides = {
+      mandatoryThreshold: sysParams.freeShippingMandatoryThreshold,
+      minCost: sysParams.freeShippingMinCost,
+    };
+
+    const pricingTableDtos =
+      canViewTables && pricingTablesRaw.length > 0
+        ? pricingTablesRaw.map(serializePricingTable)
+        : [];
+
     let stalePricingTablesCount = 0;
-    if (canViewTables && pricingTablesRaw.length > 0) {
-      const volumetricConfig = {
-        useVolumetricWeight: sysParams.useVolumetricWeight,
-        volumetricDivisor: sysParams.volumetricDivisor,
-      };
-      const freeShippingOverrides = {
-        mandatoryThreshold: sysParams.freeShippingMandatoryThreshold,
-        minCost: sysParams.freeShippingMinCost,
-      };
-      for (const rawTable of pricingTablesRaw) {
-        const dto = serializePricingTable(rawTable);
+    if (pricingTableDtos.length > 0) {
+      for (const dto of pricingTableDtos) {
         const staleness = evaluatePricingTableStaleness(
           dto,
           productsMap,
@@ -305,6 +386,52 @@ export async function getHeaderNotificationsForUser(
         if (staleness.isStale) {
           stalePricingTablesCount += 1;
         }
+      }
+    }
+
+    let priceCliffOpportunitiesCount = 0;
+    let priceCliffLowerCount = 0;
+    let priceCliffRaiseCount = 0;
+    let priceCliffBestSummary: string | null = null;
+    let priceCliffHref = "/ia?tab=otimizador";
+
+    if (canComputePriceCliffs && platformsRaw.length > 0 && productsMap.size > 0) {
+      const serializedPlatforms = platformsRaw.map((p) => ({
+        ...serializePlatform(p),
+        shippingTables: p.shippingTables.map(serializeShippingTable),
+        feeTables: p.feeTables.map(serializeFeeTable),
+      }));
+      const serializedSavedPrices = savedPricesRaw.map(
+        serializeProductPlatformPrice
+      );
+      const opportunities = findPriceCliffOpportunities({
+        products: Array.from(productsMap.values()),
+        platforms: serializedPlatforms,
+        savedPrices: serializedSavedPrices,
+        pricingTables: pricingTableDtos,
+        defaultTaxRateOnCost: sysParams.defaultTaxRateOnCost,
+        taxBaseMode: sysParams.taxBaseMode,
+        volumetricConfig,
+        freeShippingOverrides,
+      });
+      const cliffSummary = summarizePriceCliffOpportunities(opportunities);
+      priceCliffOpportunitiesCount = cliffSummary.totalCount;
+      priceCliffLowerCount = cliffSummary.lowerPriceCount;
+      priceCliffRaiseCount = cliffSummary.raisePriceCount;
+      if (cliffSummary.bestOpportunity) {
+        priceCliffBestSummary = formatPriceCliffNotificationDescription(
+          cliffSummary.bestOpportunity
+        );
+      }
+
+      if (sysParams.enableAiCopilot && canUseAi) {
+        priceCliffHref = "/ia?tab=otimizador";
+      } else if (cliffSummary.bestOpportunity?.pricingTableId && canViewCalculator) {
+        priceCliffHref = `/calculadora?tabela=${cliffSummary.bestOpportunity.pricingTableId}`;
+      } else if (canViewCalculator) {
+        priceCliffHref = "/calculadora";
+      } else {
+        priceCliffHref = "/relatorios";
       }
     }
 
@@ -333,6 +460,11 @@ export async function getHeaderNotificationsForUser(
       stalePricingTablesCount,
       lowStockProductsCount,
       expiringDaysWindow,
+      priceCliffOpportunitiesCount,
+      priceCliffLowerCount,
+      priceCliffRaiseCount,
+      priceCliffBestSummary,
+      priceCliffHref,
     });
   } catch (error) {
     console.error("Notifications lookup fallback:", error);

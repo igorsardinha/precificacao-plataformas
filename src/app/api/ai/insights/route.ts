@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     if (auth.response) return auth.response;
 
     const context = await loadAiOperationalContext();
-    const { sysParams, report, diagnostics } = context;
+    const { sysParams, report, diagnostics, priceCliffOpportunities } = context;
 
     if (!sysParams.enableAiCopilot) {
       return NextResponse.json(
@@ -42,6 +42,18 @@ export async function POST(request: Request) {
             lowMarginCount: m.lowMarginCount,
           })),
           findings: diagnostics.findings,
+          topPriceCliffOpportunities: priceCliffOpportunities
+            .slice(0, 8)
+            .map((opp) => ({
+              sku: opp.sku,
+              platformName: opp.platformName,
+              sourceLabel: opp.sourceLabel,
+              direction: opp.direction,
+              currentPrice: opp.currentPrice,
+              suggestedPrice: opp.suggestedPrice,
+              netProfitGain: opp.netProfitGain,
+              reason: opp.reason,
+            })),
         };
 
         const llm = await generateText({
@@ -75,6 +87,7 @@ export async function POST(request: Request) {
       mode,
       modelUsed: mode === "ai" ? resolveAiModelId(sysParams.aiModel) : null,
       diagnostics,
+      priceCliffOpportunities,
       executiveNarrative,
     });
   } catch (error) {

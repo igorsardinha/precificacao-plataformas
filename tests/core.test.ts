@@ -69,6 +69,12 @@ import { sanitizeAuditDetails } from "../src/lib/audit";
 import { isValidCronAuthorization } from "../src/lib/maintenance";
 import { buildHeaderNotifications } from "../src/lib/notifications";
 import {
+  analyzeSinglePriceCliff,
+  findPriceCliffOpportunities,
+  formatPriceCliffNotificationDescription,
+  summarizePriceCliffOpportunities,
+} from "../src/lib/price-cliff-optimizer";
+import {
   evaluatePricingTableStaleness,
   recalculatePricingTableItems,
 } from "../src/lib/pricing-table-health";
@@ -3318,9 +3324,37 @@ describe("Gestão de Estoque, Diagnóstico IA e Integração Mercado Livre", () 
       },
     ];
 
+    const sampleCliff = analyzeSinglePriceCliff({
+      product: {
+        id: 1,
+        sku: "SKU-DIAG-1",
+        name: "Produto Prejuízo",
+        effectiveCostPrice: 50,
+        weight: 0.3,
+        width: null,
+        length: null,
+        height: null,
+        competitorPrice: 70,
+      },
+      platform: {
+        id: 2,
+        name: "Shopee",
+        color: "#ee4d2d",
+        commissionRate: 20,
+        fixedFee: 4.5,
+      },
+      salePrice: 82,
+      feeTable: toFeeTableCalculationInput(getFeePresetById("shopee-2026-cnpj")!),
+      shippingTableStandard: null,
+      shippingTableOptional: null,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+
     const withStock = buildDeterministicDiagnostics({
       report,
       stockSummaries: stockStub,
+      priceCliffOpportunities: sampleCliff ? [sampleCliff] : [],
       enableInventoryManagement: true,
     });
     assert.ok(withStock.findings.some((f) => f.category === "inventory"));
@@ -3822,5 +3856,415 @@ describe("Contagem Mobile e Balanço de Estoque (QR Code)", () => {
     });
     assert.equal(apply.zeroUncounted, true);
     assert.equal(apply.overrides.length, 1);
+  });
+});
+
+describe("Suite 26 — Otimizador de Degraus de Preço e Notificações", () => {
+  const shopeePreset = getFeePresetById("shopee-2026-cnpj")!;
+  const shopeeFeeTable = toFeeTableCalculationInput(shopeePreset);
+  const tiktokPreset = getFeePresetById("tiktok-shop-2026-padrao")!;
+  const tiktokFeeTable = toFeeTableCalculationInput(tiktokPreset);
+
+  const baseProduct = {
+    id: 1,
+    sku: "SKU-CLIFF-1",
+    ean: null,
+    name: "Produto Teste Degrau",
+    brand: null,
+    category: null,
+    supplier: null,
+    weight: 0.4,
+    width: 15,
+    length: 15,
+    height: 8,
+    costPrice: 30,
+    competitorPrice: null,
+    minMarginPercent: null,
+    effectiveCostPrice: 30,
+    costSource: "base" as const,
+    isKit: false,
+    kitItems: [],
+    activeNegotiationPrice: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  };
+
+  it("detecta Shopee 2026 CNPJ onde vender a R$ 79,99 lucra mais que R$ 82,00", () => {
+    const opp = analyzeSinglePriceCliff({
+      product: baseProduct,
+      platform: {
+        id: 1,
+        name: "Shopee",
+        color: "#ee4d2d",
+        commissionRate: 20,
+        fixedFee: 4.5,
+      },
+      salePrice: 82,
+      feeTable: shopeeFeeTable,
+      shippingTableStandard: null,
+      shippingTableOptional: null,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+
+    assert.ok(opp !== null);
+    assert.equal(opp.direction, "lower_price");
+    assert.equal(opp.suggestedPrice, 79.99);
+    assert.equal(opp.netProfitGain, 4.97);
+    assert.equal(opp.trigger, "fee_table");
+    assert.ok(
+      opp.breakEvenAbovePrice !== null &&
+        opp.breakEvenAbovePrice >= 87.77 &&
+        opp.breakEvenAbovePrice <= 87.8
+    );
+
+    const desc = formatPriceCliffNotificationDescription(opp);
+    assert.ok(desc.includes("SKU-CLIFF-1"));
+    assert.ok(desc.includes("vendendo mais barato"));
+  });
+
+  it("detecta degraus de R$ 100 e R$ 200 na Shopee e não gera falso positivo em R$ 79,99", () => {
+    const opp100 = analyzeSinglePriceCliff({
+      product: baseProduct,
+      platform: {
+        id: 1,
+        name: "Shopee",
+        color: "#ee4d2d",
+        commissionRate: 14,
+        fixedFee: 20,
+      },
+      salePrice: 102,
+      feeTable: shopeeFeeTable,
+      shippingTableStandard: null,
+      shippingTableOptional: null,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+    assert.ok(opp100 !== null);
+    assert.equal(opp100.direction, "lower_price");
+    assert.equal(opp100.suggestedPrice, 99.99);
+
+    const opp200 = analyzeSinglePriceCliff({
+      product: baseProduct,
+      platform: {
+        id: 1,
+        name: "Shopee",
+        color: "#ee4d2d",
+        commissionRate: 14,
+        fixedFee: 26,
+      },
+      salePrice: 203,
+      feeTable: shopeeFeeTable,
+      shippingTableStandard: null,
+      shippingTableOptional: null,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+    assert.ok(opp200 !== null);
+    assert.equal(opp200.direction, "lower_price");
+    assert.equal(opp200.suggestedPrice, 199.99);
+
+    const okPrice = analyzeSinglePriceCliff({
+      product: baseProduct,
+      platform: {
+        id: 1,
+        name: "Shopee",
+        color: "#ee4d2d",
+        commissionRate: 20,
+        fixedFee: 4.5,
+      },
+      salePrice: 79.99,
+      feeTable: shopeeFeeTable,
+      shippingTableStandard: null,
+      shippingTableOptional: null,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+    assert.equal(okPrice, null);
+  });
+
+  it("detecta degrau de frete obrigatório no Mercado Livre (R$ 82,00 -> R$ 78,99)", () => {
+    const mlSeed = buildMercadoLivreSeedTables();
+    const mlStandardRaw = mlSeed[0];
+    const mlStandardTable = {
+      id: 10,
+      platformId: 2,
+      name: mlStandardRaw.name,
+      slug: mlStandardRaw.slug,
+      description: mlStandardRaw.description,
+      reputationLevel: mlStandardRaw.reputationLevel ?? null,
+      shippingType: "padrao" as const,
+      capHalfPriceBelow: mlStandardRaw.capHalfPriceBelow,
+      minCost: mlStandardRaw.minCost,
+      freeShippingMandatoryFrom: mlStandardRaw.freeShippingMandatoryFrom,
+      volumetricMode: "global" as const,
+      volumetricDivisor: null,
+      active: true,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      rules: mlStandardRaw.rules.map((rule, idx) => ({
+        id: idx + 1,
+        tableId: 10,
+        ...rule,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      })),
+    };
+
+    const opp = analyzeSinglePriceCliff({
+      product: baseProduct,
+      platform: {
+        id: 2,
+        name: "Mercado Livre",
+        color: "#ffe600",
+        commissionRate: 12,
+        fixedFee: 6,
+      },
+      salePrice: 82,
+      feeTable: null,
+      shippingTableStandard: mlStandardTable,
+      shippingTableOptional: null,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+
+    assert.ok(opp !== null);
+    assert.equal(opp.direction, "lower_price");
+    assert.equal(opp.suggestedPrice, 78.99);
+    assert.equal(opp.trigger, "shipping_table");
+    assert.equal(opp.netProfitGain, 2.95);
+  });
+
+  it("detecta degrau ascendente no TikTok Shop (R$ 48,00 -> R$ 50,00) e ignora taxas lineares", () => {
+    const opp = analyzeSinglePriceCliff({
+      product: baseProduct,
+      platform: {
+        id: 3,
+        name: "TikTok Shop",
+        color: "#111111",
+        commissionRate: 10,
+        fixedFee: 4,
+      },
+      salePrice: 48,
+      feeTable: tiktokFeeTable,
+      shippingTableStandard: null,
+      shippingTableOptional: null,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+
+    assert.ok(opp !== null);
+    assert.equal(opp.direction, "raise_price");
+    assert.equal(opp.suggestedPrice, 50);
+    assert.equal(opp.netProfitGain, 1.8);
+
+    const linear = analyzeSinglePriceCliff({
+      product: baseProduct,
+      platform: {
+        id: 4,
+        name: "Loja Própria",
+        color: "#2563eb",
+        commissionRate: 12,
+        fixedFee: 5,
+      },
+      salePrice: 82,
+      feeTable: null,
+      shippingTableStandard: null,
+      shippingTableOptional: null,
+      customFreight: 15,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+    assert.equal(linear, null);
+  });
+
+  it("deduplica preços idênticos entre savedPrices e pricingTables", () => {
+    const platform = {
+      id: 1,
+      name: "Shopee",
+      slug: "shopee",
+      color: "#ee4d2d",
+      logoDataUrl: null,
+      commissionRate: 20,
+      fixedFee: 4.5,
+      notes: null,
+      active: true,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      shippingTables: [],
+      feeTables: [
+        {
+          id: 50,
+          platformId: 1,
+          name: shopeePreset.name,
+          slug: shopeePreset.slug,
+          description: shopeePreset.description,
+          sellerType: shopeePreset.sellerType,
+          extraPercentRate: shopeePreset.extraPercentRate,
+          extraPercentMaxCap: shopeePreset.extraPercentMaxCap,
+          fixedFeeHalfPriceBelow: shopeePreset.fixedFeeHalfPriceBelow,
+          active: true,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          rules: shopeePreset.rules.map((r, i) => ({
+            id: i + 1,
+            tableId: 50,
+            ...r,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-01T00:00:00.000Z",
+          })),
+        },
+      ],
+    };
+
+    const savedPrices = [
+      {
+        id: 1,
+        productId: 1,
+        platformId: 1,
+        shippingTableId: null,
+        feeTableId: 50,
+        salePrice: 82,
+        customFreight: null,
+        offerOptionalFreeShipping: false,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ];
+
+    const pricingTables = [
+      {
+        id: 7,
+        name: "Campanha A",
+        description: null,
+        platformId: 1,
+        platform: { id: 1, name: "Shopee", slug: "shopee", color: "#ee4d2d" },
+        shippingTableId: null,
+        shippingTableName: null,
+        feeTableId: 50,
+        feeTableName: shopeePreset.name,
+        tableTypeId: null,
+        tableTypeName: null,
+        pricingTypeId: null,
+        pricingTypeName: null,
+        commissionRate: 20,
+        fixedFee: 4.5,
+        taxRateOnCost: 10,
+        defaultFreight: 0,
+        pricingMode: "margin" as const,
+        targetMargin: 20,
+        enableOtherAdditions: false,
+        otherAdditionsType: "fixed" as const,
+        defaultOtherAdditions: 0,
+        enableOtherDiscounts: false,
+        otherDiscountsType: "fixed" as const,
+        defaultOtherDiscounts: 0,
+        createdByName: "Admin",
+        itemCount: 2,
+        items: [
+          // Mesmo preço de savedPrices -> deduplicado
+          {
+            id: 1,
+            productId: 1,
+            salePrice: 82,
+            snapshotCostPrice: 30,
+            customFreight: null,
+            offerOptionalFreeShipping: false,
+            otherAdditions: null,
+            otherDiscounts: null,
+          },
+          // Preço diferente -> mantido com pricingTableId = 7
+          {
+            id: 2,
+            productId: 1,
+            salePrice: 102,
+            snapshotCostPrice: 30,
+            customFreight: null,
+            offerOptionalFreeShipping: false,
+            otherAdditions: null,
+            otherDiscounts: null,
+          },
+        ],
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ];
+
+    const list = findPriceCliffOpportunities({
+      products: [baseProduct],
+      platforms: [platform],
+      savedPrices,
+      pricingTables,
+      defaultTaxRateOnCost: 10,
+      taxBaseMode: "cost",
+    });
+
+    assert.equal(list.length, 2);
+    assert.ok(list.some((o) => o.currentPrice === 82 && o.pricingTableId === null));
+    assert.ok(list.some((o) => o.currentPrice === 102 && o.pricingTableId === 7));
+
+    const summary = summarizePriceCliffOpportunities(list);
+    assert.equal(summary.totalCount, 2);
+    assert.equal(summary.lowerPriceCount, 2);
+    assert.equal(summary.raisePriceCount, 0);
+  });
+
+  it("gera notificação de oportunidade ordenada entre warning e info e alimenta diagnóstico", () => {
+    const opp = analyzeSinglePriceCliff({
+      product: baseProduct,
+      platform: {
+        id: 1,
+        name: "Shopee",
+        color: "#ee4d2d",
+        commissionRate: 20,
+        fixedFee: 4.5,
+      },
+      salePrice: 82,
+      feeTable: shopeeFeeTable,
+      shippingTableStandard: null,
+      shippingTableOptional: null,
+      taxRateOnCost: 10,
+      taxBaseMode: "cost",
+    })!;
+
+    const notifications = buildHeaderNotifications({
+      usesDefaultPassword: false,
+      expiredNegotiationsCount: 1,
+      expiringSoonNegotiationsCount: 0,
+      productsWithoutCostCount: 2,
+      lossPricesCount: 0,
+      priceCliffOpportunitiesCount: 1,
+      priceCliffLowerCount: 1,
+      priceCliffRaiseCount: 0,
+      priceCliffBestSummary: formatPriceCliffNotificationDescription(opp),
+      priceCliffHref: "/ia?tab=otimizador",
+    });
+
+    const ids = notifications.map((n) => n.id);
+    assert.deepEqual(ids, [
+      "expired-negotiations",
+      "price-cliff-opportunities",
+      "products-without-cost",
+    ]);
+    assert.equal(notifications[1].severity, "opportunity");
+    assert.equal(notifications[1].href, "/ia?tab=otimizador");
+
+    const report = buildManagerReport({
+      products: [baseProduct],
+      platforms: [],
+      savedPrices: [],
+      pricingTables: [],
+      negotiations: [],
+    });
+    const diagnostics = buildDeterministicDiagnostics({
+      report,
+      priceCliffOpportunities: [opp],
+      enableInventoryManagement: false,
+    });
+    const taxCliffFinding = diagnostics.findings.find(
+      (f) => f.id === "diag-tax-cliff"
+    );
+    assert.ok(taxCliffFinding !== undefined);
+    assert.equal(taxCliffFinding.href, "/ia?tab=otimizador");
+    assert.ok(taxCliffFinding.metricValue?.includes("+"));
   });
 });
