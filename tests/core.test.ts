@@ -151,8 +151,10 @@ import {
 import {
   LATEST_RELEASE_ID,
   LATEST_RELEASE_ITEMS,
+  RELEASE_HISTORY,
   getWhatsNewStorageKey,
   shouldAutoOpenWhatsNew,
+  type WhatsNewItem,
 } from "../src/lib/whats-new";
 
 describe("Segurança de senha (scrypt)", () => {
@@ -2665,27 +2667,49 @@ describe("Seletor de Colunas Visíveis (Produtos e Calculadora)", () => {
 
 describe("Popup de Novidades do Lançamento", () => {
   it("contém itens válidos sem IDs duplicados e permissões catalogadas", () => {
-    assert.equal(LATEST_RELEASE_ID, "2026-12-17");
-    assert.ok(LATEST_RELEASE_ITEMS.length >= 6);
-    const ids = new Set(LATEST_RELEASE_ITEMS.map((item) => item.id));
-    assert.equal(ids.size, LATEST_RELEASE_ITEMS.length);
+    assert.equal(LATEST_RELEASE_ID, "2026-12-31");
+    assert.ok(LATEST_RELEASE_ITEMS.length >= 8);
+    assert.ok(RELEASE_HISTORY.length >= 2);
+    assert.equal(RELEASE_HISTORY[0].id, LATEST_RELEASE_ID);
 
-    const betaIds = [
+    const mobileCount = LATEST_RELEASE_ITEMS.find(
+      (item) => item.id === "mobile-stock-count"
+    );
+    assert.ok(mobileCount, "Item mobile-stock-count deve existir na versão atual");
+    assert.equal(mobileCount.isBeta, true);
+
+    const previousRelease = RELEASE_HISTORY.find(
+      (release) => release.id === "2026-12-17"
+    );
+    if (!previousRelease) {
+      assert.fail("Histórico deve conter a versão de 17/12/2026");
+    }
+
+    const previousBetaIds = [
       "mercadolivre-integration",
       "inventory-management",
       "inventory-spreadsheet-import",
     ];
-    for (const betaId of betaIds) {
-      const found = LATEST_RELEASE_ITEMS.find((item) => item.id === betaId);
-      assert.ok(found, `Item ${betaId} deve existir em LATEST_RELEASE_ITEMS`);
+    for (const betaId of previousBetaIds) {
+      const found: WhatsNewItem | undefined = previousRelease.items.find(
+        (item) => item.id === betaId
+      );
+      assert.ok(found, `Item ${betaId} deve existir na versão 2026-12-17`);
       assert.equal(found.isBeta, true);
     }
 
-    for (const item of LATEST_RELEASE_ITEMS) {
-      assert.ok(item.title.trim().length > 0);
-      assert.ok(item.description.trim().length > 0);
-      if (item.requiredPermission) {
-        assert.ok(ALL_PERMISSION_CODES.includes(item.requiredPermission));
+    for (const release of RELEASE_HISTORY) {
+      assert.ok(release.dateLabel.trim().length > 0);
+      assert.ok(release.headline.trim().length > 0);
+      const ids = new Set(release.items.map((item) => item.id));
+      assert.equal(ids.size, release.items.length);
+
+      for (const item of release.items) {
+        assert.ok(item.title.trim().length > 0);
+        assert.ok(item.description.trim().length > 0);
+        if (item.requiredPermission) {
+          assert.ok(ALL_PERMISSION_CODES.includes(item.requiredPermission));
+        }
       }
     }
   });

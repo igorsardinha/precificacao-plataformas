@@ -2,12 +2,12 @@
 
 import { ArrowRight, CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useId, useSyncExternalStore } from "react";
+import { useCallback, useId, useState, useSyncExternalStore } from "react";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { hasPermission } from "@/lib/permissions";
 import {
-  LATEST_RELEASE_DATE_LABEL,
-  LATEST_RELEASE_ITEMS,
+  LATEST_RELEASE_ID,
+  RELEASE_HISTORY,
   getWhatsNewStorageKey,
   shouldAutoOpenWhatsNew,
   type WhatsNewBadgeTone,
@@ -95,8 +95,14 @@ export function WhatsNewModal({
   onManualClose,
 }: WhatsNewModalProps) {
   const titleId = useId();
+  const [selectedReleaseId, setSelectedReleaseId] =
+    useState<string>(LATEST_RELEASE_ID);
   const { unread, dismiss } = useWhatsNewStoredState(userId);
   const isOpen = manualOpen || unread;
+
+  const selectedRelease =
+    RELEASE_HISTORY.find((release) => release.id === selectedReleaseId) ??
+    RELEASE_HISTORY[0];
 
   function handleClose() {
     dismiss();
@@ -107,15 +113,43 @@ export function WhatsNewModal({
     <ModalDialog
       open={isOpen}
       onClose={handleClose}
-      title={`Novidades do sistema — ${LATEST_RELEASE_DATE_LABEL}`}
+      title={`Novidades do sistema — ${selectedRelease.dateLabel}`}
       titleId={titleId}
-      description="Confira as novidades liberadas hoje. Recursos sinalizados como BETA estão em evolução contínua."
+      description="Veja o que há de novo para facilitar sua rotina. Itens marcados como BETA continuam recebendo melhorias."
       closedBy="any"
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-4">
+        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs font-medium text-slate-700">
+            {selectedRelease.headline}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <label
+              htmlFor={`${titleId}-release`}
+              className="text-[11px] font-medium text-slate-500"
+            >
+              Versão
+            </label>
+            <select
+              id={`${titleId}-release`}
+              value={selectedRelease.id}
+              onChange={(event) => setSelectedReleaseId(event.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+            >
+              {RELEASE_HISTORY.map((release) => (
+                <option key={release.id} value={release.id}>
+                  {release.id === LATEST_RELEASE_ID
+                    ? `${release.dateLabel} — Mais recente`
+                    : release.dateLabel}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-2">
-          {LATEST_RELEASE_ITEMS.map((item) => {
+          {selectedRelease.items.map((item) => {
             const canOpenHref =
               Boolean(item.href) &&
               (!item.requiredPermission ||
