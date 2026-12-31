@@ -314,6 +314,13 @@ export const PERMISSION_CATALOG = [
       "Importar saldos e entradas de estoque em lote via planilha Excel/CSV.",
   },
   {
+    code: "inventory:count",
+    name: "Realizar Balanço / Contagem Mobile",
+    module: "Estoque",
+    description:
+      "Gerar QR Code de contagem mobile, recuperar contagens finalizadas e aplicar balanço de estoque.",
+  },
+  {
     code: "ai:use",
     name: "Usar Ferramentas de IA",
     module: "Inteligência Artificial",

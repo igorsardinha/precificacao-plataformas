@@ -25,6 +25,9 @@ import {
   slugify,
   specialNegotiationCreateSchema,
   stockMovementCreateSchema,
+  stockCountApplySchema,
+  stockCountCreateSchema,
+  stockCountMobileItemSchema,
   systemParametersSchema,
   userCreateSchema,
   warehouseCreateSchema,
@@ -92,6 +95,13 @@ import {
   parseInventorySpreadsheet,
 } from "../src/lib/inventory-import";
 import {
+  buildStockCountReconciliation,
+  generateStockCountToken,
+  hashStockCountToken,
+  isMobileUserAgent,
+  matchScannedBarcodeToProduct,
+} from "../src/lib/stock-count";
+import {
   detectAiProvider,
   extractGoogleModelName,
 } from "../src/lib/ai-config";
@@ -136,7 +146,7 @@ describe("Controle de permissões (RBAC)", () => {
       hasAnyPermission(perms, ["users:delete", "roles:delete"]),
       false
     );
-    assert.equal(ALL_PERMISSION_CODES.length, 50);
+    assert.equal(ALL_PERMISSION_CODES.length, 51);
     assert.ok(ALL_PERMISSION_CODES.includes("reports:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("calculator:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("pricing_tables:create"));
@@ -151,6 +161,7 @@ describe("Controle de permissões (RBAC)", () => {
     assert.ok(ALL_PERMISSION_CODES.includes("inventory:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("inventory:manage"));
     assert.ok(ALL_PERMISSION_CODES.includes("inventory:import"));
+    assert.ok(ALL_PERMISSION_CODES.includes("inventory:count"));
     assert.ok(ALL_PERMISSION_CODES.includes("ai:use"));
     assert.ok(ALL_PERMISSION_CODES.includes("integrations:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("integrations:manage"));
@@ -3672,5 +3683,144 @@ describe("Parâmetros Expandidos (Imposto s/ Venda, Frete Grátis e Governança)
         sessionExpirationDays: 120,
       })
     );
+  });
+});
+
+describe("Contagem Mobile e Balanço de Estoque (QR Code)", () => {
+  it("gera tokens únicos e hash SHA-256 determinístico", () => {
+    const a = generateStockCountToken();
+    const b = generateStockCountToken();
+    assert.notEqual(a.token, b.token);
+    assert.notEqual(a.tokenHash, b.tokenHash);
+    assert.equal(hashStockCountToken(a.token), a.tokenHash);
+    assert.equal(hashStockCountToken(`  ${a.token}  `), a.tokenHash);
+  });
+
+  it("identifica corretamente dispositivos mobile vs desktop", () => {
+    assert.equal(isMobileUserAgent(null, "?1"), true);
+    assert.equal(
+      isMobileUserAgent(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
+      ),
+      true
+    );
+    assert.equal(
+      isMobileUserAgent(
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36"
+      ),
+      true
+    );
+    assert.equal(
+      isMobileUserAgent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36",
+        "?0"
+      ),
+      false
+    );
+    assert.equal(
+      isMobileUserAgent(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 Safari/605.1.15"
+      ),
+      false
+    );
+  });
+
+  it("vincula código lido pela câmera por EAN exato, EAN sem zeros à esquerda e SKU", () => {
+    const products = [
+      { id: 1, sku: "SKU-ALFA", ean: "7891000000018" },
+      { id: 2, sku: "SKU-BETA", ean: "0012345678905" },
+      { id: 3, sku: "SKU-GAMA", ean: null },
+    ];
+
+    const byExactEan = matchScannedBarcodeToProduct("7891000000018", products);
+    assert.equal(byExactEan?.product.id, 1);
+    assert.equal(byExactEan?.matchedBy, "ean");
+
+    const byUpcNoZeros = matchScannedBarcodeToProduct("12345678905", products);
+    assert.equal(byUpcNoZeros?.product.id, 2);
+    assert.equal(byUpcNoZeros?.matchedBy, "ean");
+
+    const bySku = matchScannedBarcodeToProduct("sku-gama", products);
+    assert.equal(bySku?.product.id, 3);
+    assert.equal(bySku?.matchedBy, "sku");
+
+    assert.equal(matchScannedBarcodeToProduct("9999999999999", products), null);
+  });
+
+  it("calcula conciliação de balanço com e sem zeroUncounted e overrides", () => {
+    const allNonKitProducts = [
+      { id: 1, sku: "SKU-1", ean: null, name: "Item 1" },
+      { id: 2, sku: "SKU-2", ean: null, name: "Item 2" },
+      { id: 3, sku: "SKU-3", ean: null, name: "Item 3" },
+    ];
+    const warehouseBalances = new Map([
+      [1, 10],
+      [2, 5],
+      [3, 7],
+    ]);
+    const countedItems = [
+      { productId: 1, countedQuantity: 10, scanCount: 10 },
+      { productId: 2, countedQuantity: 8, scanCount: 2 },
+    ];
+
+    const partial = buildStockCountReconciliation({
+      countedItems,
+      warehouseBalances,
+      allNonKitProducts,
+      zeroUncounted: false,
+    });
+    assert.equal(partial.rows.length, 2);
+    assert.equal(partial.summary.totalCountedSkus, 2);
+    assert.equal(partial.summary.totalCountedUnits, 18);
+    assert.equal(partial.summary.divergentSkus, 1);
+    assert.equal(partial.summary.surplusUnits, 3);
+    assert.equal(partial.summary.shortageUnits, 0);
+    assert.equal(partial.summary.uncountedWithStockCount, 1);
+
+    const fullWithOverride = buildStockCountReconciliation({
+      countedItems,
+      warehouseBalances,
+      allNonKitProducts,
+      zeroUncounted: true,
+      overrides: new Map([[1, 9]]),
+    });
+    assert.equal(fullWithOverride.rows.length, 3);
+    const row1 = fullWithOverride.rows.find((r) => r.productId === 1)!;
+    const row3 = fullWithOverride.rows.find((r) => r.productId === 3)!;
+    assert.equal(row1.countedQuantity, 9);
+    assert.equal(row1.difference, -1);
+    assert.equal(row1.status, "shortage");
+    assert.equal(row3.wasCounted, false);
+    assert.equal(row3.countedQuantity, 0);
+    assert.equal(row3.difference, -7);
+    assert.equal(fullWithOverride.summary.shortageUnits, 8);
+    assert.equal(fullWithOverride.summary.surplusUnits, 3);
+    assert.equal(fullWithOverride.summary.divergentSkus, 3);
+  });
+
+  it("valida schemas Zod de criação, leitura mobile e aplicação de balanço", () => {
+    const created = stockCountCreateSchema.parse({ warehouseId: 1 });
+    assert.equal(created.expiresInHours, 24);
+
+    assert.equal(
+      stockCountMobileItemSchema.parse({ action: "start" }).action,
+      "start"
+    );
+    const scan = stockCountMobileItemSchema.parse({
+      action: "scan",
+      code: "7891000000018",
+      delta: 3,
+    });
+    assert.equal(scan.action, "scan");
+    assert.throws(() =>
+      stockCountMobileItemSchema.parse({ action: "scan", code: "", delta: 1 })
+    );
+
+    const apply = stockCountApplySchema.parse({
+      zeroUncounted: true,
+      overrides: [{ productId: 1, countedQuantity: 12 }],
+    });
+    assert.equal(apply.zeroUncounted, true);
+    assert.equal(apply.overrides.length, 1);
   });
 });

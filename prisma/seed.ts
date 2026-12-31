@@ -111,6 +111,7 @@ async function main() {
         "inventory:view",
         "inventory:manage",
         "inventory:import",
+        "inventory:count",
         "ai:use",
         "integrations:view",
         "integrations:manage",
@@ -144,6 +145,7 @@ async function main() {
         "inventory:view",
         "inventory:manage",
         "inventory:import",
+        "inventory:count",
       ],
     },
     {

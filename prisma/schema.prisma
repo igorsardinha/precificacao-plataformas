@@ -90,6 +90,7 @@ model Product {
   pricingTableItems   PricingTableItem[]
   stockBalances       StockBalance[]
   stockMovements      StockMovement[]
+  stockCountItems     StockCountItem[]
   marketplaceListings ProductMarketplaceListing[]
   createdAt           DateTime                    @default(now())
   updatedAt           DateTime               @updatedAt
@@ -418,9 +419,10 @@ model Warehouse {
   isDefault Boolean         @default(false)
   active    Boolean         @default(true)
   notes     String?
-  balances  StockBalance[]
-  movements StockMovement[]
-  createdAt DateTime        @default(now())
+  balances          StockBalance[]
+  movements         StockMovement[]
+  stockCountSessions StockCountSession[]
+  createdAt         DateTime        @default(now())
   updatedAt DateTime        @updatedAt
 
   @@index([active])
@@ -463,6 +465,49 @@ model StockMovement {
   @@index([productId, createdAt])
   @@index([warehouseId, createdAt])
   @@index([type, createdAt])
+}
+
+model StockCountSession {
+  id                Int              @id @default(autoincrement())
+  warehouseId       Int
+  warehouse         Warehouse        @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  title             String
+  status            String           @default("open")
+  tokenHash         String           @unique
+  tokenEncrypted    String           @db.Text
+  expiresAt         DateTime
+  notes             String?
+  createdByUserId   String?
+  createdByUserName String?
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  appliedAt         DateTime?
+  appliedByUserId   String?
+  appliedByUserName String?
+  items             StockCountItem[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([warehouseId, status])
+  @@index([status, updatedAt])
+  @@index([expiresAt])
+}
+
+model StockCountItem {
+  id              Int               @id @default(autoincrement())
+  sessionId       Int
+  session         StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  productId       Int
+  product         Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  countedQuantity Int               @default(0)
+  scannedCode     String?
+  scanCount       Int               @default(1)
+  lastScannedAt   DateTime          @default(now())
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([sessionId, productId])
+  @@index([sessionId, lastScannedAt])
 }
 
 model MarketplaceConnection {

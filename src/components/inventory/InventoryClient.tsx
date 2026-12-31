@@ -3,6 +3,7 @@
 import {
   ArrowLeftRight,
   Boxes,
+  CheckCircle2,
   Download,
   FileSpreadsheet,
   History,
@@ -10,13 +11,15 @@ import {
   PackageMinus,
   PackagePlus,
   Plus,
+  QrCode,
   Search,
   Settings2,
+  Smartphone,
   Trash2,
   Upload,
   Warehouse,
 } from "lucide-react";
-import { useId, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { IconHintButton } from "@/components/ui/IconActionButton";
 import { ModalDialog } from "@/components/ui/ModalDialog";
@@ -33,6 +36,11 @@ import {
   type WarehouseType,
 } from "@/lib/inventory";
 import type { InventoryImportMode } from "@/lib/inventory-import";
+import {
+  STOCK_COUNT_STATUS_LABELS,
+  type StockCountReconciliationRowDTO,
+  type StockCountSessionDTO,
+} from "@/lib/stock-count";
 import { slugify } from "@/lib/validators";
 
 interface InventoryClientProps {
@@ -40,12 +48,14 @@ interface InventoryClientProps {
   initialBalances: StockBalanceDTO[];
   initialMovements: StockMovementDTO[];
   initialSummaries: ProductStockSummaryDTO[];
+  initialCountSessions?: StockCountSessionDTO[];
   canManage: boolean;
   canImport?: boolean;
+  canCount?: boolean;
   autoUpdateCostWithCmp?: boolean;
 }
 
-type InventoryTab = "saldos" | "kardex" | "depositos";
+type InventoryTab = "saldos" | "kardex" | "depositos" | "balancos";
 
 type MovementKindForm =
   | "PURCHASE_IN"
@@ -140,8 +150,10 @@ export function InventoryClient({
   initialBalances,
   initialMovements,
   initialSummaries,
+  initialCountSessions = [],
   canManage,
   canImport = false,
+  canCount = false,
   autoUpdateCostWithCmp = false,
 }: InventoryClientProps) {
   const [warehouses, setWarehouses] =
@@ -151,6 +163,8 @@ export function InventoryClient({
     useState<StockMovementDTO[]>(initialMovements);
   const [summaries, setSummaries] =
     useState<ProductStockSummaryDTO[]>(initialSummaries);
+  const [countSessions, setCountSessions] =
+    useState<StockCountSessionDTO[]>(initialCountSessions);
 
   const [activeTab, setActiveTab] = useState<InventoryTab>("saldos");
   const [selectedWarehouseFilter, setSelectedWarehouseFilter] =
@@ -223,10 +237,134 @@ export function InventoryClient({
     rows: InventoryImportPreviewRow[];
   } | null>(null);
 
+  // Modal QR Code / Nova Contagem Mobile
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrWarehouseId, setQrWarehouseId] = useState<number>(
+    initialWarehouses.find((w) => w.isDefault)?.id ??
+      initialWarehouses[0]?.id ??
+      0
+  );
+  const [qrTitle, setQrTitle] = useState("");
+  const [qrExpiresInHours, setQrExpiresInHours] = useState("24");
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrError, setQrError] = useState<string | null>(null);
+  const [activeQrSession, setActiveQrSession] =
+    useState<StockCountSessionDTO | null>(null);
+  const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string | null>(null);
+  const [qrMobileUrl, setQrMobileUrl] = useState<string | null>(null);
+
+  // Modal Recuperar Contagem / Conciliação
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [reconcileLoading, setReconcileLoading] = useState(false);
+  const [reconcileError, setReconcileError] = useState<string | null>(null);
+  const [reconcileSession, setReconcileSession] =
+    useState<StockCountSessionDTO | null>(null);
+  const [reconcileRows, setReconcileRows] = useState<
+    StockCountReconciliationRowDTO[]
+  >([]);
+  const [reconcileUncountedRows, setReconcileUncountedRows] = useState<
+    StockCountReconciliationRowDTO[]
+  >([]);
+  const [reconcileZeroUncounted, setReconcileZeroUncounted] = useState(false);
+  const [reconcileOverrides, setReconcileOverrides] = useState<
+    Record<number, number>
+  >({});
+  const [reconcileNotes, setReconcileNotes] = useState("");
+  const [reconcileApplying, setReconcileApplying] = useState(false);
+
+  const [cancelCountTarget, setCancelCountTarget] =
+    useState<StockCountSessionDTO | null>(null);
+  const [cancellingCount, setCancellingCount] = useState(false);
+
   const moveModalTitleId = useId();
   const configModalTitleId = useId();
   const whModalTitleId = useId();
   const importModalTitleId = useId();
+  const qrModalTitleId = useId();
+  const reconcileModalTitleId = useId();
+
+  const finishedSessions = useMemo(
+    () => countSessions.filter((s) => s.status === "finished"),
+    [countSessions]
+  );
+
+  const hasOpenCountSession = useMemo(
+    () => countSessions.some((s) => s.status === "open" && !s.isExpired),
+    [countSessions]
+  );
+
+  useEffect(() => {
+    if (!hasOpenCountSession && !qrModalOpen) return;
+
+    let cancelled = false;
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch("/api/inventory/counts");
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        const nextSessions = (data.sessions ?? []) as StockCountSessionDTO[];
+        if (cancelled) return;
+        setCountSessions(nextSessions);
+        setActiveQrSession((prev) => {
+          if (!prev) return prev;
+          return nextSessions.find((s) => s.id === prev.id) ?? prev;
+        });
+      } catch {
+        // Ignora oscilação momentânea no polling
+      }
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [hasOpenCountSession, qrModalOpen]);
+
+  const effectiveReconcileRows = useMemo(() => {
+    const base = reconcileZeroUncounted
+      ? [...reconcileRows, ...reconcileUncountedRows]
+      : reconcileRows;
+    return base.map((row) => {
+      const hasOverride = Object.prototype.hasOwnProperty.call(
+        reconcileOverrides,
+        row.productId
+      );
+      const countedQuantity = hasOverride
+        ? Math.max(0, Math.floor(reconcileOverrides[row.productId]))
+        : row.countedQuantity;
+      const difference = countedQuantity - row.systemQuantity;
+      const status: "matched" | "surplus" | "shortage" =
+        difference === 0 ? "matched" : difference > 0 ? "surplus" : "shortage";
+      return { ...row, countedQuantity, difference, status };
+    });
+  }, [
+    reconcileOverrides,
+    reconcileRows,
+    reconcileUncountedRows,
+    reconcileZeroUncounted,
+  ]);
+
+  const reconcileSummary = useMemo(() => {
+    let totalUnits = 0;
+    let divergentSkus = 0;
+    let surplusUnits = 0;
+    let shortageUnits = 0;
+    for (const row of effectiveReconcileRows) {
+      totalUnits += row.countedQuantity;
+      if (row.difference !== 0) {
+        divergentSkus += 1;
+        if (row.difference > 0) surplusUnits += row.difference;
+        else shortageUnits += Math.abs(row.difference);
+      }
+    }
+    return {
+      totalSkus: effectiveReconcileRows.length,
+      totalUnits,
+      divergentSkus,
+      surplusUnits,
+      shortageUnits,
+    };
+  }, [effectiveReconcileRows]);
 
   // Recalcula exibição quando filtra por depósito específico
   const viewSummaries = useMemo(() => {
@@ -587,6 +725,201 @@ export function InventoryClient({
     }
   }
 
+  function openNewQrModal() {
+    const defaultWhId =
+      warehouses.find((w) => w.isDefault)?.id ?? warehouses[0]?.id ?? 0;
+    setQrWarehouseId(defaultWhId);
+    setQrTitle("");
+    setQrExpiresInHours("24");
+    setQrError(null);
+    setActiveQrSession(null);
+    setQrCodeDataUrl(null);
+    setQrMobileUrl(null);
+    setQrModalOpen(true);
+  }
+
+  async function handleCreateQrSession(e: FormEvent) {
+    e.preventDefault();
+    setQrLoading(true);
+    setQrError(null);
+    try {
+      const response = await fetch("/api/inventory/counts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          warehouseId: qrWarehouseId,
+          title: qrTitle.trim() || undefined,
+          expiresInHours: Number(qrExpiresInHours) || 24,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setQrError(
+          data.error ?? "Não foi possível gerar o QR Code da contagem."
+        );
+        return;
+      }
+
+      const created = data.session as StockCountSessionDTO;
+      setActiveQrSession(created);
+      setQrCodeDataUrl(data.qrCodeDataUrl ?? null);
+      setQrMobileUrl(data.mobileUrl ?? null);
+      setCountSessions((prev) => [
+        created,
+        ...prev.filter((s) => s.id !== created.id),
+      ]);
+    } catch {
+      setQrError("Erro de conexão ao gerar QR Code.");
+    } finally {
+      setQrLoading(false);
+    }
+  }
+
+  async function openExistingQrSession(session: StockCountSessionDTO) {
+    setQrModalOpen(true);
+    setQrLoading(true);
+    setQrError(null);
+    setActiveQrSession(session);
+    setQrCodeDataUrl(null);
+    setQrMobileUrl(null);
+
+    try {
+      const response = await fetch(`/api/inventory/counts/${session.id}`);
+      const data = await response.json();
+      if (!response.ok) {
+        setQrError(data.error ?? "Não foi possível carregar o QR Code.");
+        return;
+      }
+      setActiveQrSession(data.session as StockCountSessionDTO);
+      setQrCodeDataUrl(data.qrCodeDataUrl ?? null);
+      setQrMobileUrl(data.mobileUrl ?? null);
+    } catch {
+      setQrError("Erro de conexão ao carregar o QR Code.");
+    } finally {
+      setQrLoading(false);
+    }
+  }
+
+  async function openReconcileModal(session: StockCountSessionDTO) {
+    setQrModalOpen(false);
+    setReconcileOpen(true);
+    setReconcileLoading(true);
+    setReconcileError(null);
+    setReconcileSession(session);
+    setReconcileRows([]);
+    setReconcileUncountedRows([]);
+    setReconcileZeroUncounted(false);
+    setReconcileOverrides({});
+    setReconcileNotes(session.notes ?? "");
+
+    try {
+      const response = await fetch(`/api/inventory/counts/${session.id}`);
+      const data = await response.json();
+      if (!response.ok) {
+        setReconcileError(
+          data.error ?? "Não foi possível recuperar os dados da contagem."
+        );
+        return;
+      }
+      setReconcileSession(data.session as StockCountSessionDTO);
+      setReconcileRows(
+        (data.reconciliation?.rows ?? []) as StockCountReconciliationRowDTO[]
+      );
+      setReconcileUncountedRows(
+        (data.uncountedWithStockRows ?? []) as StockCountReconciliationRowDTO[]
+      );
+    } catch {
+      setReconcileError("Erro de conexão ao recuperar contagem.");
+    } finally {
+      setReconcileLoading(false);
+    }
+  }
+
+  async function handleApplyCount() {
+    if (!reconcileSession) return;
+    setReconcileApplying(true);
+    setReconcileError(null);
+    setFeedback(null);
+
+    try {
+      const overridesList = Object.entries(reconcileOverrides).map(
+        ([productId, countedQuantity]) => ({
+          productId: Number(productId),
+          countedQuantity: Math.max(0, Math.floor(countedQuantity)),
+        })
+      );
+
+      const response = await fetch(
+        `/api/inventory/counts/${reconcileSession.id}/apply`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            zeroUncounted: reconcileZeroUncounted,
+            notes: reconcileNotes.trim() || null,
+            overrides: overridesList,
+          }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        setReconcileError(
+          data.error ?? "Não foi possível aplicar o balanço ao estoque."
+        );
+        return;
+      }
+
+      if (data.snapshot) {
+        setWarehouses(data.snapshot.warehouses);
+        setBalances(data.snapshot.balances);
+        setMovements(data.snapshot.movements);
+        setSummaries(data.snapshot.summaries);
+      }
+      if (data.sessions) {
+        setCountSessions(data.sessions as StockCountSessionDTO[]);
+      }
+      setReconcileOpen(false);
+      setFeedback(
+        `Balanço aplicado com sucesso! ${data.appliedCount} saldo(s) atualizado(s) e ${data.movementsCreated} lançamento(s) de ajuste no Kardex.`
+      );
+    } catch {
+      setReconcileError("Erro de conexão ao aplicar balanço.");
+    } finally {
+      setReconcileApplying(false);
+    }
+  }
+
+  async function handleConfirmCancelCount() {
+    if (!cancelCountTarget) return;
+    setCancellingCount(true);
+    setErrorBanner(null);
+
+    try {
+      const response = await fetch(
+        `/api/inventory/counts/${cancelCountTarget.id}`,
+        { method: "DELETE" }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        setErrorBanner(data.error ?? "Não foi possível cancelar a contagem.");
+        return;
+      }
+      const updated = data.session as StockCountSessionDTO;
+      setCountSessions((prev) =>
+        prev.map((s) => (s.id === updated.id ? updated : s))
+      );
+      if (activeQrSession?.id === updated.id) {
+        setQrModalOpen(false);
+      }
+      setCancelCountTarget(null);
+      setFeedback(`Contagem "${updated.title}" cancelada.`);
+    } catch {
+      setErrorBanner("Erro de conexão ao cancelar contagem.");
+    } finally {
+      setCancellingCount(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Cabeçalho */}
@@ -605,8 +938,17 @@ export function InventoryClient({
           </p>
         </div>
 
-        {canManage || canImport ? (
+        {canManage || canImport || canCount ? (
           <div className="flex flex-wrap items-center gap-2">
+            {canCount ? (
+              <IconHintButton
+                onClick={openNewQrModal}
+                hint="Contagem Mobile / Balanço (QR Code)"
+                icon={<QrCode className="h-4 w-4" aria-hidden="true" />}
+                variant="primary"
+                hintPosition="bottom"
+              />
+            ) : null}
             {canManage ? (
               <>
                 <IconHintButton
@@ -650,7 +992,7 @@ export function InventoryClient({
                 }}
                 hint="Novo depósito"
                 icon={<Plus className="h-4 w-4" aria-hidden="true" />}
-                variant="primary"
+                variant="secondary"
                 hintPosition="bottom"
                 hintAlign="right"
               />
@@ -697,6 +1039,39 @@ export function InventoryClient({
         </div>
       </div>
 
+      {finishedSessions.length > 0 ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-emerald-950">
+                {finishedSessions.length === 1
+                  ? `Contagem mobile finalizada: "${finishedSessions[0].title}"`
+                  : `${finishedSessions.length} contagens mobile finalizadas aguardando balanço`}
+              </p>
+              <p className="mt-0.5 text-xs text-emerald-800">
+                {finishedSessions[0].warehouseName} •{" "}
+                {finishedSessions[0].totalSkus} SKU(s) •{" "}
+                {finishedSessions[0].totalUnits} unidade(s) contadas no celular.
+              </p>
+            </div>
+          </div>
+
+          {canCount ? (
+            <button
+              type="button"
+              onClick={() => void openReconcileModal(finishedSessions[0])}
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+            >
+              <Smartphone className="h-4 w-4" aria-hidden="true" />
+              <span>Recuperar contagem realizada</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {feedback ? (
         <p
           role="status"
@@ -728,6 +1103,11 @@ export function InventoryClient({
                   label: `Depósitos (${warehouses.length})`,
                   icon: Warehouse,
                 },
+                {
+                  id: "balancos",
+                  label: `Balanço Mobile (${countSessions.length})`,
+                  icon: QrCode,
+                },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -750,7 +1130,7 @@ export function InventoryClient({
             })}
           </div>
 
-          {activeTab !== "depositos" ? (
+          {activeTab !== "depositos" && activeTab !== "balancos" ? (
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-56">
                 <Search
@@ -1029,6 +1409,128 @@ export function InventoryClient({
                 )}
               </tbody>
             </table>
+          </div>
+        ) : activeTab === "balancos" ? (
+          <div className="divide-y divide-slate-200 p-4">
+            {countSessions.length === 0 ? (
+              <div className="py-10 text-center">
+                <QrCode
+                  className="mx-auto h-9 w-9 text-slate-300"
+                  aria-hidden="true"
+                />
+                <p className="mt-2 text-sm font-medium text-slate-600">
+                  Nenhuma contagem mobile realizada ainda.
+                </p>
+                {canCount ? (
+                  <button
+                    type="button"
+                    onClick={openNewQrModal}
+                    className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                  >
+                    <QrCode className="h-4 w-4" aria-hidden="true" />
+                    <span>Gerar QR Code de Contagem</span>
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              countSessions.map((session) => {
+                const badgeClass =
+                  session.status === "finished"
+                    ? "bg-emerald-100 text-emerald-800 ring-emerald-300"
+                    : session.status === "applied"
+                      ? "bg-indigo-50 text-indigo-700 ring-indigo-200"
+                      : session.status === "cancelled" || session.isExpired
+                        ? "bg-slate-100 text-slate-600 ring-slate-200"
+                        : "bg-amber-100 text-amber-800 ring-amber-300";
+
+                const statusLabel =
+                  session.status === "open" && session.isExpired
+                    ? "QR Code expirado"
+                    : STOCK_COUNT_STATUS_LABELS[session.status];
+
+                return (
+                  <div
+                    key={session.id}
+                    className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-900">
+                          {session.title}
+                        </span>
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${badgeClass}`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Depósito: <strong>{session.warehouseName}</strong> •{" "}
+                        {session.totalSkus} SKU(s) • {session.totalUnits} un. •
+                        Criado em {formatDateTimePtBr(session.createdAt)}
+                        {session.appliedAt
+                          ? ` • Aplicado em ${formatDateTimePtBr(session.appliedAt)}`
+                          : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {session.status === "open" &&
+                      !session.isExpired &&
+                      canCount ? (
+                        <button
+                          type="button"
+                          onClick={() => void openExistingQrSession(session)}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Ver QR Code</span>
+                        </button>
+                      ) : null}
+
+                      {session.status === "finished" && canCount ? (
+                        <button
+                          type="button"
+                          onClick={() => void openReconcileModal(session)}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+                        >
+                          <CheckCircle2
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          <span>Recuperar contagem realizada</span>
+                        </button>
+                      ) : null}
+
+                      {session.status === "applied" ? (
+                        <button
+                          type="button"
+                          onClick={() => void openReconcileModal(session)}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <span>Ver resumo</span>
+                        </button>
+                      ) : null}
+
+                      {(session.status === "open" ||
+                        session.status === "finished") &&
+                      canCount ? (
+                        <IconHintButton
+                          onClick={() => setCancelCountTarget(session)}
+                          hint="Cancelar contagem"
+                          icon={
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          }
+                          variant="danger"
+                          size="sm"
+                          hintAlign="right"
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-200 p-4">
@@ -1702,6 +2204,407 @@ export function InventoryClient({
           </div>
         </div>
       </ModalDialog>
+
+      {/* Modal QR Code de Contagem Mobile */}
+      <ModalDialog
+        open={qrModalOpen}
+        onClose={() => setQrModalOpen(false)}
+        titleId={qrModalTitleId}
+        title="Contagem de Estoque Mobile (QR Code)"
+        description="Gere um link seguro com token único. Ao escanear pelo celular, a câmera abre direto — sem exigir login."
+        maxWidthClass="max-w-lg"
+      >
+        {!activeQrSession ? (
+          <form onSubmit={handleCreateQrSession} className="space-y-4">
+            {qrError ? (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {qrError}
+              </p>
+            ) : null}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Depósito a ser contado *
+                </label>
+                <select
+                  value={qrWarehouseId}
+                  onChange={(e) => setQrWarehouseId(Number(e.target.value))}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                >
+                  {warehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Título / Identificação (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={qrTitle}
+                  onChange={(e) => setQrTitle(e.target.value)}
+                  placeholder="Ex.: Balanço Prateleira A — Dezembro"
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Validade do QR Code
+                </label>
+                <select
+                  value={qrExpiresInHours}
+                  onChange={(e) => setQrExpiresInHours(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                >
+                  <option value="4">4 horas</option>
+                  <option value="12">12 horas</option>
+                  <option value="24">24 horas (padrão)</option>
+                  <option value="48">48 horas</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(false)}
+                className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={qrLoading || qrWarehouseId <= 0}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+              >
+                <QrCode className="h-4 w-4" aria-hidden="true" />
+                <span>{qrLoading ? "Gerando..." : "Gerar QR Code"}</span>
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-4 text-center">
+            {qrError ? (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {qrError}
+              </p>
+            ) : null}
+
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm font-bold text-slate-900">
+                {activeQrSession.title}
+              </p>
+              <p className="text-xs text-slate-500">
+                {activeQrSession.warehouseName} •{" "}
+                {activeQrSession.totalSkus} SKU(s) •{" "}
+                {activeQrSession.totalUnits} un. bipadas
+              </p>
+            </div>
+
+            {activeQrSession.status === "finished" ? (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+                <CheckCircle2
+                  className="mx-auto h-10 w-10 text-emerald-600"
+                  aria-hidden="true"
+                />
+                <p className="mt-2 text-sm font-bold text-emerald-900">
+                  Contagem finalizada no celular!
+                </p>
+                <p className="mt-1 text-xs text-emerald-800">
+                  {activeQrSession.totalSkus} SKU(s) e{" "}
+                  {activeQrSession.totalUnits} unidades prontos para conferência
+                  e aplicação ao estoque.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void openReconcileModal(activeQrSession)}
+                  className="mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                >
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Recuperar contagem realizada</span>
+                </button>
+              </div>
+            ) : qrCodeDataUrl ? (
+              <div className="space-y-3">
+                <div className="mx-auto flex w-fit items-center justify-center rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={qrCodeDataUrl}
+                    alt={`QR Code para ${activeQrSession.title}`}
+                    className="h-60 w-60"
+                  />
+                </div>
+                <p className="text-xs text-slate-600">
+                  Aponte a câmera do <strong>celular</strong> para o QR Code
+                  acima. A tela de contagem abrirá direto (somente mobile, sem
+                  login).
+                </p>
+                {qrMobileUrl ? (
+                  <p className="truncate rounded-lg bg-slate-100 px-3 py-1.5 font-mono text-[10px] text-slate-500">
+                    {qrMobileUrl}
+                  </p>
+                ) : null}
+                <p className="text-[11px] font-medium text-amber-700">
+                  Atualização automática a cada 5 segundos — assim que finalizar
+                  no celular, o botão &ldquo;Recuperar contagem realizada&rdquo;
+                  aparecerá aqui.
+                </p>
+              </div>
+            ) : (
+              <p className="py-6 text-sm text-slate-500">
+                Carregando QR Code...
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(false)}
+                className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
+
+      {/* Modal Recuperar Contagem / Conciliação de Balanço */}
+      <ModalDialog
+        open={reconcileOpen}
+        onClose={() => setReconcileOpen(false)}
+        titleId={reconcileModalTitleId}
+        title={
+          reconcileSession?.status === "applied"
+            ? `Resumo do Balanço — ${reconcileSession.title}`
+            : `Recuperar Contagem — ${reconcileSession?.title ?? ""}`
+        }
+        description="Confira as quantidades contadas no celular versus o saldo atual do depósito antes de aplicar os ajustes no Kardex."
+        maxWidthClass="max-w-4xl"
+      >
+        <div className="space-y-4">
+          {reconcileError ? (
+            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {reconcileError}
+            </p>
+          ) : null}
+
+          {reconcileLoading ? (
+            <p className="py-8 text-center text-sm text-slate-500">
+              Recuperando itens contados no celular...
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-700">
+                  SKUs na conciliação: {reconcileSummary.totalSkus}
+                </span>
+                <span className="rounded-full bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700">
+                  Unidades contadas: {reconcileSummary.totalUnits}
+                </span>
+                <span className="rounded-full bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">
+                  Divergências: {reconcileSummary.divergentSkus}
+                </span>
+                <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">
+                  Sobras: +{reconcileSummary.surplusUnits}
+                </span>
+                <span className="rounded-full bg-rose-50 px-2.5 py-1 font-semibold text-rose-700">
+                  Faltas: -{reconcileSummary.shortageUnits}
+                </span>
+              </div>
+
+              {reconcileSession?.status === "finished" &&
+              reconcileUncountedRows.length > 0 ? (
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+                  <input
+                    type="checkbox"
+                    checked={reconcileZeroUncounted}
+                    onChange={(e) =>
+                      setReconcileZeroUncounted(e.target.checked)
+                    }
+                    className="h-4 w-4 rounded border-amber-300 text-amber-600"
+                  />
+                  <span>
+                    Zerar SKUs não bipados neste depósito (
+                    <strong>{reconcileUncountedRows.length}</strong> SKU(s) com
+                    saldo positivo não apareceram na contagem)
+                  </span>
+                </label>
+              ) : null}
+
+              <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
+                <table className="min-w-full divide-y divide-slate-200 text-xs">
+                  <thead className="sticky top-0 bg-slate-50 text-left font-semibold uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">SKU / Produto</th>
+                      <th className="px-3 py-2 text-right">Saldo Sistema</th>
+                      <th className="px-3 py-2 text-right">Qtd Contada</th>
+                      <th className="px-3 py-2 text-right">Divergência (Δ)</th>
+                      <th className="px-3 py-2">Situação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {effectiveReconcileRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-3 py-8 text-center text-slate-500"
+                        >
+                          Nenhum produto foi bipado nesta contagem.
+                        </td>
+                      </tr>
+                    ) : (
+                      effectiveReconcileRows.map((row) => (
+                        <tr
+                          key={row.productId}
+                          className={
+                            !row.wasCounted ? "bg-amber-50/30" : undefined
+                          }
+                        >
+                          <td className="px-3 py-2">
+                            <span className="font-mono font-semibold text-slate-800">
+                              {row.sku}
+                            </span>
+                            {!row.wasCounted ? (
+                              <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800">
+                                Não bipado
+                              </span>
+                            ) : null}
+                            <span className="block max-w-xs truncate text-[11px] text-slate-500">
+                              {row.name}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                            {row.systemQuantity}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {reconcileSession?.status === "finished" &&
+                            canCount ? (
+                              <input
+                                type="number"
+                                min={0}
+                                max={1000000}
+                                step={1}
+                                value={row.countedQuantity}
+                                onChange={(e) =>
+                                  setReconcileOverrides((prev) => ({
+                                    ...prev,
+                                    [row.productId]: Math.max(
+                                      0,
+                                      Math.floor(Number(e.target.value) || 0)
+                                    ),
+                                  }))
+                                }
+                                className="h-8 w-20 rounded-lg border border-slate-300 px-2 text-right font-semibold tabular-nums text-slate-900"
+                              />
+                            ) : (
+                              <span className="font-semibold tabular-nums text-slate-900">
+                                {row.countedQuantity}
+                              </span>
+                            )}
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right font-bold tabular-nums ${
+                              row.difference > 0
+                                ? "text-emerald-700"
+                                : row.difference < 0
+                                  ? "text-rose-700"
+                                  : "text-slate-500"
+                            }`}
+                          >
+                            {row.difference > 0
+                              ? `+${row.difference}`
+                              : row.difference}
+                          </td>
+                          <td className="px-3 py-2">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                row.status === "matched"
+                                  ? "bg-slate-100 text-slate-600"
+                                  : row.status === "surplus"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-rose-50 text-rose-700"
+                              }`}
+                            >
+                              {row.status === "matched"
+                                ? "Bateu"
+                                : row.status === "surplus"
+                                  ? "Sobra"
+                                  : "Falta"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {reconcileSession?.status === "finished" && canCount ? (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Observação do Balanço (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={reconcileNotes}
+                    onChange={(e) => setReconcileNotes(e.target.value)}
+                    placeholder="Ex.: Inventário físico conferido por equipe manhã"
+                    className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900"
+                  />
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setReconcileOpen(false)}
+                  className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Fechar
+                </button>
+                {reconcileSession?.status === "finished" && canCount ? (
+                  <button
+                    type="button"
+                    disabled={
+                      reconcileApplying || effectiveReconcileRows.length === 0
+                    }
+                    onClick={() => void handleApplyCount()}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {reconcileApplying
+                        ? "Aplicando..."
+                        : "Aplicar Balanço ao Estoque"}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+            </>
+          )}
+        </div>
+      </ModalDialog>
+
+      <ConfirmDialog
+        open={Boolean(cancelCountTarget)}
+        title="Cancelar contagem mobile"
+        message={
+          cancelCountTarget
+            ? `Tem certeza que deseja cancelar a contagem "${cancelCountTarget.title}"? O QR Code deixará de funcionar.`
+            : ""
+        }
+        confirmLabel="Cancelar contagem"
+        loading={cancellingCount}
+        onClose={() => setCancelCountTarget(null)}
+        onConfirm={handleConfirmCancelCount}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteWhTarget)}

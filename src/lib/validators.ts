@@ -1114,3 +1114,82 @@ export const mlPublishSchema = z.object({
   includePrice: z.boolean().default(true),
   includeStock: z.boolean().default(false),
 });
+
+export const stockCountCreateSchema = z.object({
+  warehouseId: z.coerce
+    .number({ error: "Selecione o depósito para contagem." })
+    .int()
+    .positive("Selecione o depósito para contagem."),
+  title: z
+    .string()
+    .trim()
+    .max(120, "Título deve ter no máximo 120 caracteres.")
+    .optional(),
+  notes: z
+    .string()
+    .trim()
+    .max(400, "Observações devem ter no máximo 400 caracteres.")
+    .nullable()
+    .optional(),
+  expiresInHours: z.coerce
+    .number({ error: "Validade inválida." })
+    .int("Validade deve ser um número inteiro de horas.")
+    .min(1, "Validade mínima é 1 hora.")
+    .max(168, "Validade máxima é 168 horas (7 dias).")
+    .default(24),
+});
+
+export const stockCountMobileItemSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("start"),
+  }),
+  z.object({
+    action: z.literal("scan"),
+    code: z
+      .string({ error: "Informe ou escaneie o código do produto." })
+      .trim()
+      .min(1, "Código do produto em branco.")
+      .max(120, "Código muito longo."),
+    delta: z.coerce
+      .number({ error: "Quantidade inválida." })
+      .int("Informe uma quantidade inteira.")
+      .min(1, "Quantidade mínima é 1.")
+      .max(100000, "Quantidade máxima por leitura é 100.000.")
+      .default(1),
+  }),
+  z.object({
+    action: z.literal("set_quantity"),
+    productId: z.coerce.number().int().positive(),
+    quantity: z.coerce
+      .number({ error: "Quantidade inválida." })
+      .int("Informe uma quantidade inteira.")
+      .min(0, "Quantidade não pode ser negativa.")
+      .max(1000000, "Quantidade máxima é 1.000.000."),
+  }),
+  z.object({
+    action: z.literal("remove"),
+    productId: z.coerce.number().int().positive(),
+  }),
+]);
+
+export const stockCountApplySchema = z.object({
+  zeroUncounted: z.boolean().default(false),
+  notes: z
+    .string()
+    .trim()
+    .max(400, "Observações devem ter no máximo 400 caracteres.")
+    .nullable()
+    .optional(),
+  overrides: z
+    .array(
+      z.object({
+        productId: z.coerce.number().int().positive(),
+        countedQuantity: z.coerce
+          .number()
+          .int("Informe um número inteiro.")
+          .min(0, "Quantidade não pode ser negativa.")
+          .max(1000000),
+      })
+    )
+    .default([]),
+});

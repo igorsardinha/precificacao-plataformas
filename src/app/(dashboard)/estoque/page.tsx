@@ -5,6 +5,7 @@ import { AccessDenied } from "@/components/ui/AccessDenied";
 import { getCurrentUser } from "@/lib/auth";
 import { loadInventorySnapshot } from "@/lib/inventory-server";
 import { hasPermission } from "@/lib/permissions";
+import { loadStockCountSessions } from "@/lib/stock-count-server";
 import { getSystemParameters } from "@/lib/system-parameters";
 
 export default async function EstoquePage() {
@@ -48,7 +49,10 @@ export default async function EstoquePage() {
     );
   }
 
-  const snapshot = await loadInventorySnapshot();
+  const [snapshot, countSessions] = await Promise.all([
+    loadInventorySnapshot(),
+    loadStockCountSessions(),
+  ]);
 
   return (
     <InventoryClient
@@ -56,8 +60,10 @@ export default async function EstoquePage() {
       initialBalances={snapshot.balances}
       initialMovements={snapshot.movements}
       initialSummaries={snapshot.summaries}
+      initialCountSessions={countSessions}
       canManage={hasPermission(user.permissions, "inventory:manage")}
       canImport={hasPermission(user.permissions, "inventory:import")}
+      canCount={hasPermission(user.permissions, "inventory:count")}
       autoUpdateCostWithCmp={systemParameters.autoUpdateCostWithCmp}
     />
   );
