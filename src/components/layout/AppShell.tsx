@@ -68,7 +68,11 @@ import {
   type CommandPaletteEntry,
 } from "@/lib/navigation-helpers";
 import type { HeaderNotificationItem } from "@/lib/notifications";
-import { hasPermission, type PermissionCode } from "@/lib/permissions";
+import {
+  hasAnyPermission,
+  hasPermission,
+  type PermissionCode,
+} from "@/lib/permissions";
 import { LATEST_RELEASE_DATE_LABEL } from "@/lib/whats-new";
 
 interface NavItem {
@@ -76,6 +80,7 @@ interface NavItem {
   label: string;
   badge?: string;
   permissions: PermissionCode[];
+  anyPermissions?: PermissionCode[];
   requiresInventoryEnabled?: boolean;
   requiresAiEnabled?: boolean;
   requiresIntegrationsEnabled?: boolean;
@@ -134,7 +139,8 @@ const NAV_GROUPS: NavGroup[] = [
       {
         href: "/ia",
         label: "Copiloto IA",
-        permissions: ["ai:use"],
+        permissions: [],
+        anyPermissions: ["ai:use", "ai:optimizer"],
         requiresAiEnabled: true,
         icon: "ai",
       },
@@ -265,7 +271,7 @@ const NAV_GROUPS: NavGroup[] = [
       {
         href: "/manual",
         label: "Manual de Uso",
-        permissions: [],
+        permissions: ["manual:view"],
         icon: "manual",
       },
     ],
@@ -505,7 +511,9 @@ export function AppShell({
         (!item.requiresInventoryEnabled || enableInventoryManagement) &&
         (!item.requiresAiEnabled || enableAiCopilot) &&
         (!item.requiresIntegrationsEnabled || enableMarketplaceIntegrations) &&
-        item.permissions.every((perm) => hasPermission(user.permissions, perm))
+        item.permissions.every((perm) => hasPermission(user.permissions, perm)) &&
+        (!item.anyPermissions ||
+          hasAnyPermission(user.permissions, item.anyPermissions))
     ),
   })).filter((group) => group.items.length > 0);
 
@@ -519,6 +527,8 @@ export function AppShell({
       setLoggingOut(false);
     }
   }
+
+  const canViewManual = hasPermission(user.permissions, "manual:view");
 
   const commandPaletteItems = useMemo<CommandPaletteEntry[]>(() => {
     const items: CommandPaletteEntry[] = [];
@@ -534,18 +544,20 @@ export function AppShell({
         });
       }
     }
-    for (const section of MANUAL_SECTIONS) {
-      items.push({
-        id: `manual-${section.id}`,
-        title: section.title,
-        subtitle: `Guia do Manual • ${section.route}`,
-        group: "Manual",
-        href: `/manual#secao-${section.id}`,
-        keywords: section.keywords,
-      });
+    if (canViewManual) {
+      for (const section of MANUAL_SECTIONS) {
+        items.push({
+          id: `manual-${section.id}`,
+          title: section.title,
+          subtitle: `Guia do Manual • ${section.route}`,
+          group: "Manual",
+          href: `/manual#secao-${section.id}`,
+          keywords: section.keywords,
+        });
+      }
     }
     return items;
-  }, [visibleNavGroups]);
+  }, [visibleNavGroups, canViewManual]);
 
   const breadcrumbs = resolveBreadcrumbsForPath(pathname);
 
@@ -849,7 +861,7 @@ export function AppShell({
                 </kbd>
               </button>
 
-              {contextualHelp ? (
+              {canViewManual && contextualHelp ? (
                 <Link
                   href={`/manual#secao-${contextualHelp.id}`}
                   title={`Ajuda desta tela: ${contextualHelp.title}`}
@@ -860,14 +872,16 @@ export function AppShell({
                 </Link>
               ) : null}
 
-              <Link
-                href="/manual"
-                title="Manual de Uso"
-                aria-label="Abrir Manual de Uso"
-                className="hidden h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-indigo-700 sm:inline-flex"
-              >
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
-              </Link>
+              {canViewManual ? (
+                <Link
+                  href="/manual"
+                  title="Manual de Uso"
+                  aria-label="Abrir Manual de Uso"
+                  className="hidden h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-indigo-700 sm:inline-flex"
+                >
+                  <BookOpen className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              ) : null}
 
             <IconHintButton
               onClick={() => setWhatsNewOpen(true)}

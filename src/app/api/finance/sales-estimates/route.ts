@@ -8,7 +8,7 @@ import { salesEstimatesBatchSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireApiPermission("finance:manage");
+    const auth = await requireApiPermission(["finance:estimates", "finance:manage"]);
     if (auth.response) return auth.response;
 
     const body = await request.json();

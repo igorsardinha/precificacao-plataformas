@@ -205,6 +205,7 @@ export default async function CalculadoraPage({
       ])}
       canExport={hasPermission(user.permissions, "calculator:export")}
       canViewFees={hasPermission(user.permissions, "fees:view")}
+      canSimulateAds={hasPermission(user.permissions, "calculator:simulate_ads")}
     />
   );
 }

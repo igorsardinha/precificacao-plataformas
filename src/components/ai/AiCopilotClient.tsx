@@ -40,6 +40,8 @@ interface AiCopilotClientProps {
   initialTab?: AiTab;
   initialDiagnostics: DeterministicDiagnosticsResult;
   initialPriceCliffOpportunities?: PriceCliffOpportunity[];
+  canUseChat?: boolean;
+  canUseOptimizer?: boolean;
 }
 
 type AiTab = "chat" | "diagnostico" | "otimizador";
@@ -102,6 +104,8 @@ export function AiCopilotClient({
   initialTab = "chat",
   initialDiagnostics,
   initialPriceCliffOpportunities = [],
+  canUseChat = true,
+  canUseOptimizer = true,
 }: AiCopilotClientProps) {
   const [prevInitialTab, setPrevInitialTab] = useState<AiTab>(initialTab);
   const [activeTab, setActiveTab] = useState<AiTab>(initialTab);
@@ -234,65 +238,71 @@ export function AiCopilotClient({
 
       {/* Abas */}
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab("chat")}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition ${
-            activeTab === "chat"
-              ? "bg-indigo-600 text-white shadow-xs"
-              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-          }`}
-        >
-          <Bot className="h-4 w-4" aria-hidden="true" />
-          <span>Chat Copiloto</span>
-        </button>
+        {canUseChat ? (
+          <button
+            type="button"
+            onClick={() => setActiveTab("chat")}
+            className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition ${
+              activeTab === "chat"
+                ? "bg-indigo-600 text-white shadow-xs"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Bot className="h-4 w-4" aria-hidden="true" />
+            <span>Chat Copiloto</span>
+          </button>
+        ) : null}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("diagnostico")}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition ${
-            activeTab === "diagnostico"
-              ? "bg-indigo-600 text-white shadow-xs"
-              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-          }`}
-        >
-          <Sparkles className="h-4 w-4" aria-hidden="true" />
-          <span>
-            Diagnóstico Inteligente ({diagnostics.findings.length})
-          </span>
-        </button>
+        {canUseChat ? (
+          <button
+            type="button"
+            onClick={() => setActiveTab("diagnostico")}
+            className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition ${
+              activeTab === "diagnostico"
+                ? "bg-indigo-600 text-white shadow-xs"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <span>
+              Diagnóstico Inteligente ({diagnostics.findings.length})
+            </span>
+          </button>
+        ) : null}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("otimizador")}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition ${
-            activeTab === "otimizador"
-              ? "bg-indigo-600 text-white shadow-xs"
-              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-          }`}
-        >
-          <ArrowDownUp className="h-4 w-4" aria-hidden="true" />
-          <span>Otimizador de Degraus</span>
-          {opportunities.length > 0 ? (
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                activeTab === "otimizador"
-                  ? "bg-white/20 text-white"
-                  : "bg-emerald-100 text-emerald-800"
-              }`}
-            >
-              {opportunities.length}
-            </span>
-          ) : (
-            <span
-              className={`text-xs font-medium ${
-                activeTab === "otimizador" ? "text-white/80" : "text-slate-400"
-              }`}
-            >
-              (0)
-            </span>
-          )}
-        </button>
+        {canUseOptimizer ? (
+          <button
+            type="button"
+            onClick={() => setActiveTab("otimizador")}
+            className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition ${
+              activeTab === "otimizador"
+                ? "bg-indigo-600 text-white shadow-xs"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <ArrowDownUp className="h-4 w-4" aria-hidden="true" />
+            <span>Otimizador de Degraus</span>
+            {opportunities.length > 0 ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  activeTab === "otimizador"
+                    ? "bg-white/20 text-white"
+                    : "bg-emerald-100 text-emerald-800"
+                }`}
+              >
+                {opportunities.length}
+              </span>
+            ) : (
+              <span
+                className={`text-xs font-medium ${
+                  activeTab === "otimizador" ? "text-white/80" : "text-slate-400"
+                }`}
+              >
+                (0)
+              </span>
+            )}
+          </button>
+        ) : null}
       </div>
 
       {activeTab === "chat" ? (
@@ -830,7 +840,7 @@ export function AiCopilotClient({
                             <span>Calculadora</span>
                           </Link>
 
-                          {aiConfigured ? (
+                          {canUseChat && aiConfigured ? (
                             <button
                               type="button"
                               onClick={() => {

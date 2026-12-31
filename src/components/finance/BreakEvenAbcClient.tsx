@@ -30,7 +30,8 @@ interface BreakEvenAbcClientProps {
   initialSalesEstimates: Record<string, number>;
   productRows: ProductPlatformReportRow[];
   platforms: Array<{ id: number; name: string; color: string }>;
-  canManage: boolean;
+  canManageFixedCosts: boolean;
+  canManageEstimates: boolean;
   initialTablesReady: boolean;
 }
 
@@ -61,7 +62,8 @@ export function BreakEvenAbcClient({
   initialSalesEstimates,
   productRows,
   platforms,
-  canManage,
+  canManageFixedCosts,
+  canManageEstimates,
   initialTablesReady,
 }: BreakEvenAbcClientProps) {
   const toast = useToast();
@@ -171,7 +173,7 @@ export function BreakEvenAbcClient({
 
   async function handleSaveCost(e: FormEvent) {
     e.preventDefault();
-    if (!canManage) return;
+    if (!canManageFixedCosts) return;
     setSavingCost(true);
     setFeedback(null);
     try {
@@ -218,7 +220,7 @@ export function BreakEvenAbcClient({
   }
 
   async function handleToggleCostActive(item: MonthlyFixedCostDTO) {
-    if (!canManage) return;
+    if (!canManageFixedCosts) return;
     const res = await fetch(`/api/finance/fixed-costs/${item.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -233,7 +235,7 @@ export function BreakEvenAbcClient({
   }
 
   async function confirmDeleteCost() {
-    if (!canManage || !deleteTarget) return;
+    if (!canManageFixedCosts || !deleteTarget) return;
     setDeletingCost(true);
     try {
       const res = await fetch(`/api/finance/fixed-costs/${deleteTarget.id}`, {
@@ -254,7 +256,7 @@ export function BreakEvenAbcClient({
   }
 
   async function handleSaveVolumes() {
-    if (!canManage || analysis.rows.length === 0) return;
+    if (!canManageEstimates || analysis.rows.length === 0) return;
     setSavingVolumes(true);
     setFeedback(null);
     try {
@@ -562,7 +564,7 @@ export function BreakEvenAbcClient({
 
           {/* Cadastro e Lista de Custos Fixos */}
           <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
-            {canManage ? (
+            {canManageFixedCosts ? (
               <form
                 onSubmit={handleSaveCost}
                 className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
@@ -692,7 +694,7 @@ export function BreakEvenAbcClient({
                         <th className="px-4 py-2.5">Categoria</th>
                         <th className="px-4 py-2.5 text-right">Valor</th>
                         <th className="px-4 py-2.5 text-center">Status</th>
-                        {canManage ? (
+                        {canManageFixedCosts ? (
                           <th className="px-4 py-2.5 text-right">Ações</th>
                         ) : null}
                       </tr>
@@ -724,7 +726,7 @@ export function BreakEvenAbcClient({
                           <td className="px-4 py-2.5 text-center">
                             <button
                               type="button"
-                              disabled={!canManage}
+                              disabled={!canManageFixedCosts}
                               onClick={() => handleToggleCostActive(item)}
                               className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                                 item.active
@@ -735,7 +737,7 @@ export function BreakEvenAbcClient({
                               {item.active ? "Ativo" : "Inativo"}
                             </button>
                           </td>
-                          {canManage ? (
+                          {canManageFixedCosts ? (
                             <td className="px-4 py-2.5 text-right">
                               <div className="inline-flex items-center gap-1">
                                 <IconHintButton
@@ -826,7 +828,7 @@ export function BreakEvenAbcClient({
               ) : null}
             </div>
 
-            {canManage ? (
+            {canManageEstimates ? (
               <button
                 type="button"
                 disabled={savingVolumes || analysis.rows.length === 0}
@@ -905,7 +907,7 @@ export function BreakEvenAbcClient({
                             {formatBrl(row.unitNetProfit)}
                           </td>
                           <td className="px-4 py-2.5 text-right">
-                            {canManage ? (
+                            {canManageEstimates ? (
                               <input
                                 type="number"
                                 min={0}
@@ -958,7 +960,7 @@ export function BreakEvenAbcClient({
       )}
 
       {/* Barra flutuante de volumes pendentes na Curva ABC */}
-      {canManage && activeTab === "abc" && dirtyVolumesCount > 0 ? (
+      {canManageEstimates && activeTab === "abc" && dirtyVolumesCount > 0 ? (
         <div className="sticky bottom-3 z-30 mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-slate-900 px-4 py-3 text-white shadow-xl print:hidden">
           <div className="flex items-center gap-2 text-xs font-medium">
             <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-bold text-slate-950">

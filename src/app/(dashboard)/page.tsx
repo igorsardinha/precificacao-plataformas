@@ -91,10 +91,11 @@ export default async function DashboardPage() {
   const canSettings = hasPermission(user.permissions, "settings:view");
   const canUsers = hasPermission(user.permissions, "users:view");
   const canRoles = hasPermission(user.permissions, "roles:view");
-  const canAi = hasPermission(user.permissions, "ai:use");
+  const canAiOptimizer = hasPermission(user.permissions, "ai:optimizer");
   const canFinance = hasPermission(user.permissions, "finance:view");
   const canHistory = hasPermission(user.permissions, "history:view");
   const canInventory = hasPermission(user.permissions, "inventory:view");
+  const canManual = hasPermission(user.permissions, "manual:view");
   const canAnalytics = canProducts && canPlatforms;
 
   const needUserCounts = canUsers || !canAnalytics;
@@ -1056,7 +1057,7 @@ export default async function DashboardPage() {
               </Link>
             ) : null}
 
-            {canAi && systemParameters.enableAiCopilot ? (
+            {canAiOptimizer && systemParameters.enableAiCopilot ? (
               <Link
                 href="/ia?tab=otimizador"
                 className="flex items-center justify-between rounded-xl border border-indigo-200 bg-indigo-50/40 px-4 py-2.5 text-sm font-semibold text-indigo-800 transition hover:bg-indigo-100/60"
@@ -1121,16 +1122,18 @@ export default async function DashboardPage() {
               </Link>
             ) : null}
 
-            <Link
-              href="/manual"
-              className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/40"
-            >
-              <span>Manual de Uso</span>
-              <ArrowRight
-                className="h-4 w-4 text-slate-400"
-                aria-hidden="true"
-              />
-            </Link>
+            {canManual ? (
+              <Link
+                href="/manual"
+                className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/40"
+              >
+                <span>Manual de Uso</span>
+                <ArrowRight
+                  className="h-4 w-4 text-slate-400"
+                  aria-hidden="true"
+                />
+              </Link>
+            ) : null}
           </div>
         </section>
       </div>

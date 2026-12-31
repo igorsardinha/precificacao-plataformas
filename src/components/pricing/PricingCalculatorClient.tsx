@@ -135,6 +135,7 @@ interface PricingCalculatorClientProps {
   canSave: boolean;
   canExport?: boolean;
   canViewFees?: boolean;
+  canSimulateAds?: boolean;
 }
 
 function parseDecimal(raw: string): number {
@@ -165,6 +166,7 @@ export function PricingCalculatorClient({
   canSave,
   canExport = true,
   canViewFees = false,
+  canSimulateAds = false,
 }: PricingCalculatorClientProps) {
   const toast = useToast();
   const defaultPlatform =
@@ -971,12 +973,14 @@ export function PricingCalculatorClient({
         : 0;
 
       const rawAdsRate = adsRateByKey[key] ?? "";
-      const effectiveAdsRate = enableAdsCampaign
-        ? rawAdsRate.trim() !== ""
-          ? Math.max(0, Math.min(100, parseDecimal(rawAdsRate)))
-          : defaultAdsRate
-        : 0;
-      const effectiveCouponValue = enableAdsCampaign ? defaultCouponValue : 0;
+      const effectiveAdsRate =
+        canSimulateAds && enableAdsCampaign
+          ? rawAdsRate.trim() !== ""
+            ? Math.max(0, Math.min(100, parseDecimal(rawAdsRate)))
+            : defaultAdsRate
+          : 0;
+      const effectiveCouponValue =
+        canSimulateAds && enableAdsCampaign ? defaultCouponValue : 0;
 
       const feeLookup: FeeLookupResult | null =
         activeFeeTableInput && salePrice > 0
@@ -1046,6 +1050,7 @@ export function PricingCalculatorClient({
     enableOtherDiscounts,
     otherDiscountsType,
     defaultOtherDiscounts,
+    canSimulateAds,
     enableAdsCampaign,
     defaultAdsRate,
     defaultCouponValue,
@@ -1109,12 +1114,14 @@ export function PricingCalculatorClient({
         : defaultOtherDiscounts
       : 0;
     const rawAdsRate = adsRateByKey[key] ?? "";
-    const effectiveAdsRate = enableAdsCampaign
-      ? rawAdsRate.trim() !== ""
-        ? Math.max(0, Math.min(100, parseDecimal(rawAdsRate)))
-        : defaultAdsRate
-      : 0;
-    const effectiveCouponValue = enableAdsCampaign ? defaultCouponValue : 0;
+    const effectiveAdsRate =
+      canSimulateAds && enableAdsCampaign
+        ? rawAdsRate.trim() !== ""
+          ? Math.max(0, Math.min(100, parseDecimal(rawAdsRate)))
+          : defaultAdsRate
+        : 0;
+    const effectiveCouponValue =
+      canSimulateAds && enableAdsCampaign ? defaultCouponValue : 0;
 
     return suggestSalePrice({
       pricingMode,
@@ -2443,7 +2450,11 @@ export function PricingCalculatorClient({
         </div>
 
         {/* Opções ativáveis: Outros acréscimos, Outros descontos e Simulador Ads & Cupom */}
-        <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-3">
+        <div
+          className={`mt-4 grid gap-4 border-t border-slate-100 pt-4 ${
+            canSimulateAds ? "md:grid-cols-3" : "sm:grid-cols-2"
+          }`}
+        >
           <div
             className={`rounded-xl border p-3.5 transition ${
               enableOtherAdditions
@@ -2574,6 +2585,7 @@ export function PricingCalculatorClient({
             ) : null}
           </div>
 
+          {canSimulateAds ? (
           <div
             className={`rounded-xl border p-3.5 transition ${
               enableAdsCampaign
@@ -2654,6 +2666,7 @@ export function PricingCalculatorClient({
               </div>
             ) : null}
           </div>
+          ) : null}
         </div>
 
         {mandatoryFreeShippingFrom !== null ? (
@@ -2878,7 +2891,10 @@ export function PricingCalculatorClient({
                   if (col.id === "otherDiscounts" && !enableOtherDiscounts) {
                     return false;
                   }
-                  if (col.id === "adsCoupon" && !enableAdsCampaign) {
+                  if (col.id === "adsCoupon" && (!canSimulateAds || !enableAdsCampaign)) {
+                    return false;
+                  }
+                  if (col.id === "breakEvenAcos" && !canSimulateAds) {
                     return false;
                   }
                   return true;
@@ -2960,12 +2976,12 @@ export function PricingCalculatorClient({
                       OUTROS DESC.
                     </th>
                   ) : null}
-                  {enableAdsCampaign && isColVisible("adsCoupon") ? (
+                  {canSimulateAds && enableAdsCampaign && isColVisible("adsCoupon") ? (
                     <th className="min-w-32 px-4 py-3 text-right">
                       ADS / CUPOM
                     </th>
                   ) : null}
-                  {enableAdsCampaign || isColVisible("breakEvenAcos") ? (
+                  {canSimulateAds && (enableAdsCampaign || isColVisible("breakEvenAcos")) ? (
                     <th className="min-w-32 px-4 py-3 text-right">
                       ACOS MÁX. / ROAS
                     </th>
@@ -3394,7 +3410,7 @@ export function PricingCalculatorClient({
                         </td>
                       ) : null}
 
-                      {enableAdsCampaign && isColVisible("adsCoupon") ? (
+                      {canSimulateAds && enableAdsCampaign && isColVisible("adsCoupon") ? (
                         <td className="px-4 py-3 text-right tabular-nums">
                           <div className="inline-flex flex-col items-end">
                             <label
@@ -3434,7 +3450,7 @@ export function PricingCalculatorClient({
                         </td>
                       ) : null}
 
-                      {enableAdsCampaign || isColVisible("breakEvenAcos") ? (
+                      {canSimulateAds && (enableAdsCampaign || isColVisible("breakEvenAcos")) ? (
                         <td className="px-4 py-3 text-right tabular-nums">
                           {hasSale ? (
                             <div className="inline-flex flex-col items-end">
@@ -3615,7 +3631,7 @@ export function PricingCalculatorClient({
             L. BRUTO (Pre impostos) = Valor VENDA - CUSTO - TAXA - FRETE
             {enableOtherAdditions ? " - OUTROS ACRÉSC." : ""}
             {enableOtherDiscounts ? " - OUTROS DESC." : ""}
-            {enableAdsCampaign ? " - ADS - CUPOM" : ""}
+            {canSimulateAds && enableAdsCampaign ? " - ADS - CUPOM" : ""}
           </code>
           {" • "}
           <code>

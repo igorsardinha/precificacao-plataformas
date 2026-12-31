@@ -23,7 +23,8 @@ export type PermissionModule =
   | "Usuários"
   | "Perfis"
   | "Configurações"
-  | "Auditoria";
+  | "Auditoria"
+  | "Ajuda";
 
 export const PERMISSION_CATALOG = [
   {
@@ -67,6 +68,13 @@ export const PERMISSION_CATALOG = [
       "Cadastrar/editar/excluir custos fixos mensais e salvar volumes estimados de venda.",
   },
   {
+    code: "finance:estimates",
+    name: "Editar Volumes Mensais da Curva ABC",
+    module: "Financeiro",
+    description:
+      "Editar e salvar volumes mensais estimados na Curva ABC sem gerenciar custos fixos.",
+  },
+  {
     code: "calculator:view",
     name: "Acessar Calculadora",
     module: "Calculadora",
@@ -84,6 +92,13 @@ export const PERMISSION_CATALOG = [
     name: "Exportar Planilha da Calculadora",
     module: "Calculadora",
     description: "Exportar a tabela da calculadora para Excel (.xlsx).",
+  },
+  {
+    code: "calculator:simulate_ads",
+    name: "Simular Ads e Cupom na Calculadora",
+    module: "Calculadora",
+    description:
+      "Ativar o simulador de Ads (ACOS/ROAS) e Cupom da Loja na calculadora de precificação.",
   },
   {
     code: "pricing_tables:view",
@@ -350,6 +365,13 @@ export const PERMISSION_CATALOG = [
       "Acessar o Copiloto de Precificação (chat com ferramentas) e Diagnósticos Inteligentes.",
   },
   {
+    code: "ai:optimizer",
+    name: "Usar Otimizador de Degraus de Preço",
+    module: "Inteligência Artificial",
+    description:
+      "Acessar o Otimizador de Degraus, receber sugestões de degrau nas notificações e consultar oportunidades via IA.",
+  },
+  {
     code: "integrations:view",
     name: "Visualizar Integrações",
     module: "Integrações",
@@ -376,6 +398,13 @@ export const PERMISSION_CATALOG = [
     module: "Auditoria",
     description:
       "Consultar registros de auditoria e executar limpeza de sessões expiradas.",
+  },
+  {
+    code: "manual:view",
+    name: "Visualizar Manual de Uso e Ajuda Contextual",
+    module: "Ajuda",
+    description:
+      "Acessar o Manual de Uso (/manual), ajuda contextual (?) no cabeçalho e guias na busca rápida.",
   },
 ] as const;
 

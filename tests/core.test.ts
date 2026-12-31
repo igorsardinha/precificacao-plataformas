@@ -181,11 +181,15 @@ describe("Controle de permissões (RBAC)", () => {
       hasAnyPermission(perms, ["users:delete", "roles:delete"]),
       false
     );
-    assert.equal(ALL_PERMISSION_CODES.length, 54);
+    assert.equal(ALL_PERMISSION_CODES.length, 58);
     assert.ok(ALL_PERMISSION_CODES.includes("reports:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("history:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("finance:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("finance:manage"));
+    assert.ok(ALL_PERMISSION_CODES.includes("finance:estimates"));
+    assert.ok(ALL_PERMISSION_CODES.includes("calculator:simulate_ads"));
+    assert.ok(ALL_PERMISSION_CODES.includes("ai:optimizer"));
+    assert.ok(ALL_PERMISSION_CODES.includes("manual:view"));
     assert.ok(ALL_PERMISSION_CODES.includes("calculator:edit"));
     assert.ok(ALL_PERMISSION_CODES.includes("pricing_tables:create"));
     assert.ok(ALL_PERMISSION_CODES.includes("shipping:manage"));

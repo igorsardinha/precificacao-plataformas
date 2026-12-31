@@ -5,7 +5,7 @@ import { AccessDenied } from "@/components/ui/AccessDenied";
 import { detectAiProvider, resolveAiModelId } from "@/lib/ai-config";
 import { loadAiOperationalContext } from "@/lib/ai-data-server";
 import { getCurrentUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
+import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 
 export default async function CopilotoIaPage({
   searchParams,
@@ -15,22 +15,30 @@ export default async function CopilotoIaPage({
   const user = await getCurrentUser();
   if (!user) return null;
 
-  if (!hasPermission(user.permissions, "ai:use")) {
+  const canUseChat = hasPermission(user.permissions, "ai:use");
+  const canUseOptimizer = hasPermission(user.permissions, "ai:optimizer");
+
+  if (!hasAnyPermission(user.permissions, ["ai:use", "ai:optimizer"])) {
     return (
       <AccessDenied
         title="Acesso restrito ao Copiloto IA"
-        description="Seu perfil não possui permissão para utilizar as ferramentas de Inteligência Artificial."
+        description="Seu perfil não possui permissão para utilizar o Copiloto IA ou o Otimizador de Degraus."
       />
     );
   }
 
   const { tab } = await searchParams;
-  const initialTab =
+  let initialTab: "chat" | "diagnostico" | "otimizador" =
     tab === "otimizador"
       ? "otimizador"
       : tab === "diagnostico"
         ? "diagnostico"
         : "chat";
+  if (!canUseChat && canUseOptimizer) {
+    initialTab = "otimizador";
+  } else if (initialTab === "otimizador" && !canUseOptimizer) {
+    initialTab = "chat";
+  }
 
   const context = await loadAiOperationalContext();
   if (!context.sysParams.enableAiCopilot) {
@@ -69,7 +77,11 @@ export default async function CopilotoIaPage({
       enableInventoryManagement={context.sysParams.enableInventoryManagement}
       initialTab={initialTab}
       initialDiagnostics={context.diagnostics}
-      initialPriceCliffOpportunities={context.priceCliffOpportunities}
+      initialPriceCliffOpportunities={
+        canUseOptimizer ? context.priceCliffOpportunities : []
+      }
+      canUseChat={canUseChat}
+      canUseOptimizer={canUseOptimizer}
     />
   );
 }

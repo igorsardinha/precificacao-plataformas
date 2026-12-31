@@ -84,9 +84,11 @@ async function main() {
         "history:view",
         "finance:view",
         "finance:manage",
+        "finance:estimates",
         "calculator:view",
         "calculator:edit",
         "calculator:export",
+        "calculator:simulate_ads",
         "pricing_tables:view",
         "pricing_tables:create",
         "pricing_tables:edit",
@@ -116,6 +118,7 @@ async function main() {
         "inventory:import",
         "inventory:count",
         "ai:use",
+        "ai:optimizer",
         "integrations:view",
         "integrations:manage",
         "integrations:publish",
@@ -123,6 +126,7 @@ async function main() {
         "roles:view",
         "settings:view",
         "parameters:view",
+        "manual:view",
       ],
     },
     {
@@ -149,6 +153,7 @@ async function main() {
         "inventory:manage",
         "inventory:import",
         "inventory:count",
+        "manual:view",
       ],
     },
     {
@@ -159,6 +164,8 @@ async function main() {
       permissions: [
         "dashboard:view",
         "reports:view",
+        "history:view",
+        "finance:view",
         "calculator:view",
         "pricing_tables:view",
         "pricing_options:view",
@@ -169,6 +176,7 @@ async function main() {
         "inventory:view",
         "negotiations:view",
         "integrations:view",
+        "manual:view",
       ],
     },
   ];

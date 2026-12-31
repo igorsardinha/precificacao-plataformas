@@ -191,11 +191,9 @@ export async function getHeaderNotificationsForUser(
       canViewProducts &&
       canViewPlatforms;
     const canViewCalculator = hasPermission(user.permissions, "calculator:view");
-    const canUseAi = hasPermission(user.permissions, "ai:use");
+    const canUseOptimizer = hasPermission(user.permissions, "ai:optimizer");
     const canComputePriceCliffs =
-      canViewProducts &&
-      canViewPlatforms &&
-      (canUseAi || canViewCalculator || canViewReports || canViewTables);
+      canViewProducts && canViewPlatforms && canUseOptimizer;
 
     const sysParams = await getSystemParameters();
     const canViewInventory =
@@ -424,7 +422,7 @@ export async function getHeaderNotificationsForUser(
         );
       }
 
-      if (sysParams.enableAiCopilot && canUseAi) {
+      if (sysParams.enableAiCopilot && canUseOptimizer) {
         priceCliffHref = "/ia?tab=otimizador";
       } else if (cliffSummary.bestOpportunity?.pricingTableId && canViewCalculator) {
         priceCliffHref = `/calculadora?tabela=${cliffSummary.bestOpportunity.pricingTableId}`;

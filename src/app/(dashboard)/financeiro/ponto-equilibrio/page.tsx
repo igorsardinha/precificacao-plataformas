@@ -7,7 +7,7 @@ import {
   type MonthlyFixedCostDTO,
 } from "@/lib/break-even-abc";
 import { buildManagerReport } from "@/lib/manager-reports";
-import { hasPermission } from "@/lib/permissions";
+import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
   serializeFeeTable,
@@ -35,7 +35,11 @@ export default async function PontoEquilibrioPage() {
     );
   }
 
-  const canManage = hasPermission(user.permissions, "finance:manage");
+  const canManageFixedCosts = hasPermission(user.permissions, "finance:manage");
+  const canManageEstimates = hasAnyPermission(user.permissions, [
+    "finance:estimates",
+    "finance:manage",
+  ]);
   const sysParams = await getSystemParameters();
 
   const [productsRaw, platformsRaw, savedPricesRaw, pricingTablesRaw, negotiationsRaw] =
@@ -187,7 +191,8 @@ export default async function PontoEquilibrioPage() {
         name: p.name,
         color: p.color,
       }))}
-      canManage={canManage}
+      canManageFixedCosts={canManageFixedCosts}
+      canManageEstimates={canManageEstimates}
       initialTablesReady={tablesReady}
     />
   );

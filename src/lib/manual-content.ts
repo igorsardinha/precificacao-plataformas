@@ -729,7 +729,7 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     categoryId: "administracao",
     title: "Usuários, Perfis e Permissões",
     shortSummary:
-      "Controle de acesso baseado em funções (RBAC) com 51 permissões granulares por módulo e ação.",
+      "Controle de acesso baseado em funções (RBAC) com 58 permissões granulares por módulo e ação.",
     route: "/usuarios",
     requiredPermissions: ["users:view"],
     whenToUse:

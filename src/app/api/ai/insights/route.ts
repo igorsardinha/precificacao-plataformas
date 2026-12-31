@@ -9,11 +9,13 @@ import { loadAiOperationalContext } from "@/lib/ai-data-server";
 import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireApiPermission("ai:use");
+    const auth = await requireApiPermission(["ai:use", "ai:optimizer"]);
     if (auth.response) return auth.response;
+    const canUseOptimizer = hasPermission(auth.user.permissions, "ai:optimizer");
 
     const context = await loadAiOperationalContext();
     const { sysParams, report, diagnostics, priceCliffOpportunities } = context;
@@ -42,18 +44,18 @@ export async function POST(request: Request) {
             lowMarginCount: m.lowMarginCount,
           })),
           findings: diagnostics.findings,
-          topPriceCliffOpportunities: priceCliffOpportunities
-            .slice(0, 8)
-            .map((opp) => ({
-              sku: opp.sku,
-              platformName: opp.platformName,
-              sourceLabel: opp.sourceLabel,
-              direction: opp.direction,
-              currentPrice: opp.currentPrice,
-              suggestedPrice: opp.suggestedPrice,
-              netProfitGain: opp.netProfitGain,
-              reason: opp.reason,
-            })),
+          topPriceCliffOpportunities: canUseOptimizer
+            ? priceCliffOpportunities.slice(0, 8).map((opp) => ({
+                sku: opp.sku,
+                platformName: opp.platformName,
+                sourceLabel: opp.sourceLabel,
+                direction: opp.direction,
+                currentPrice: opp.currentPrice,
+                suggestedPrice: opp.suggestedPrice,
+                netProfitGain: opp.netProfitGain,
+                reason: opp.reason,
+              }))
+            : [],
         };
 
         const llm = await generateText({
@@ -88,7 +90,7 @@ export async function POST(request: Request) {
       mode,
       modelUsed: mode === "ai" ? resolveAiModelId(sysParams.aiModel) : null,
       diagnostics,
-      priceCliffOpportunities,
+      priceCliffOpportunities: canUseOptimizer ? priceCliffOpportunities : [],
       executiveNarrative,
     });
   } catch (error) {

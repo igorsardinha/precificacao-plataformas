@@ -22,6 +22,7 @@ import { loadAiOperationalContext } from "@/lib/ai-data-server";
 import { handleApiError } from "@/lib/api-errors";
 import { recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { resolveFeeForPrice } from "@/lib/fees";
 import { summarizePriceCliffOpportunities } from "@/lib/price-cliff-optimizer";
 import { calculatePricingRow, suggestSalePrice } from "@/lib/pricing";
@@ -89,6 +90,8 @@ export async function POST(request: Request) {
       request,
     });
 
+    const canUseOptimizer = hasPermission(auth.user.permissions, "ai:optimizer");
+
     const recentMessages = messages.slice(-12);
 
     const result = streamText({
@@ -111,18 +114,20 @@ export async function POST(request: Request) {
               platformMetrics: compactPlatformMetricsForAi(
                 report.platformMetrics
               ),
-              priceCliffSummary: {
-                totalCount: cliffSummary.totalCount,
-                lowerPriceCount: cliffSummary.lowerPriceCount,
-                raisePriceCount: cliffSummary.raisePriceCount,
-                totalPotentialGainPerUnit:
-                  cliffSummary.totalPotentialGainPerUnit,
-                bestOpportunity: cliffSummary.bestOpportunity
-                  ? compactPriceCliffOpportunitiesForAi([
-                      cliffSummary.bestOpportunity,
-                    ])[0]
-                  : null,
-              },
+              priceCliffSummary: canUseOptimizer
+                ? {
+                    totalCount: cliffSummary.totalCount,
+                    lowerPriceCount: cliffSummary.lowerPriceCount,
+                    raisePriceCount: cliffSummary.raisePriceCount,
+                    totalPotentialGainPerUnit:
+                      cliffSummary.totalPotentialGainPerUnit,
+                    bestOpportunity: cliffSummary.bestOpportunity
+                      ? compactPriceCliffOpportunitiesForAi([
+                          cliffSummary.bestOpportunity,
+                        ])[0]
+                      : null,
+                  }
+                : null,
               diagnostics: {
                 score: diagnostics.score,
                 summaryText: diagnostics.summaryText,
@@ -156,6 +161,12 @@ export async function POST(request: Request) {
             limit: z.number().int().min(1).max(20).default(10),
           }),
           execute: async ({ platformName, direction, limit }) => {
+            if (!canUseOptimizer) {
+              return {
+                error:
+                  "Seu perfil não possui permissão para o Otimizador de Degraus (ai:optimizer).",
+              };
+            }
             const pFilter = platformName?.trim().toLowerCase() ?? "";
             const filtered = priceCliffOpportunities.filter((opp) => {
               if (direction !== "all" && opp.direction !== direction) {
